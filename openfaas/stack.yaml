@@ -6,5 +6,15 @@ functions:
   image-pipeline:
     lang: python3-http-debian
     handler: ./image-pipeline
-    image: imwilsonwu/comp4651s26g3-image-pipeline:latest
-
+    image: sh0daime/comp4651s26g3-image-pipeline:latest
+    environment:
+      YOLO_URL: "http://yolo-service.default.svc.cluster.local:8501/v1/models/yolo26n:predict"
+      MODEL_TIMEOUT_SECONDS: "10"
+      CONF_THRESHOLD: "0.2"
+      DB_ENABLED: "true"
+      DB_HOST: "traffic-postgres.default.svc.cluster.local"
+      DB_PORT: "5432"
+      DB_NAME: "traffic_monitoring"
+      DB_USER: "traffic_user"
+      DB_PASSWORD: "traffic_password"
+      DB_CONNECT_TIMEOUT_SECONDS: "5"

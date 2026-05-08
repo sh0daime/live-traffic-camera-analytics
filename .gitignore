@@ -1,0 +1,18 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+.env
+.DS_Store
+kubectl
+
+# OpenFaaS generated artifacts
+openfaas/build/
+openfaas/template/
+openfaas/.secrets/
+
+# generated local camera configs
+ingestion/cameras.generated.json
+ingestion/cameras.*.json
+!ingestion/cameras.example.json
