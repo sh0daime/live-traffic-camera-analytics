@@ -78,6 +78,105 @@ data:
 
     CREATE INDEX IF NOT EXISTS idx_traffic_cameras_district
     ON traffic_cameras(district);
+
+    CREATE OR REPLACE VIEW latest_camera_observations AS
+    SELECT DISTINCT ON (o.camera_id)
+        o.camera_id,
+        c.description,
+        c.region,
+        c.district,
+        c.latitude,
+        c.longitude,
+        c.image_url,
+        o.captured_at,
+        o.processed_at,
+        o.total_vehicle_count,
+        o.car_count,
+        o.motorcycle_count,
+        o.bus_count,
+        o.truck_count,
+        o.model_latency_ms,
+        o.db_latency_ms,
+        o.function_latency_ms,
+        o.confidence_threshold,
+        o.raw_detection_count
+    FROM traffic_observations o
+    LEFT JOIN traffic_cameras c
+        ON o.camera_id = c.camera_id
+    ORDER BY o.camera_id, o.captured_at DESC;
+
+    CREATE OR REPLACE VIEW traffic_counts_per_minute AS
+    SELECT
+        date_trunc('minute', o.captured_at) AS minute,
+        o.camera_id,
+        c.description,
+        c.region,
+        c.district,
+        AVG(o.total_vehicle_count) AS avg_vehicle_count,
+        MAX(o.total_vehicle_count) AS max_vehicle_count,
+        MIN(o.total_vehicle_count) AS min_vehicle_count,
+        COUNT(*) AS sample_count
+    FROM traffic_observations o
+    LEFT JOIN traffic_cameras c
+        ON o.camera_id = c.camera_id
+    GROUP BY
+        minute,
+        o.camera_id,
+        c.description,
+        c.region,
+        c.district
+    ORDER BY minute DESC;
+
+    CREATE OR REPLACE VIEW hourly_traffic_summary AS
+    SELECT
+        date_trunc('hour', o.captured_at) AS hour,
+        o.camera_id,
+        c.description,
+        c.region,
+        c.district,
+        AVG(o.total_vehicle_count) AS avg_vehicle_count,
+        MAX(o.total_vehicle_count) AS peak_vehicle_count,
+        AVG(o.car_count) AS avg_car_count,
+        AVG(o.motorcycle_count) AS avg_motorcycle_count,
+        AVG(o.bus_count) AS avg_bus_count,
+        AVG(o.truck_count) AS avg_truck_count,
+        AVG(o.model_latency_ms) AS avg_model_latency_ms,
+        AVG(o.function_latency_ms) AS avg_function_latency_ms,
+        COUNT(*) AS sample_count
+    FROM traffic_observations o
+    LEFT JOIN traffic_cameras c
+        ON o.camera_id = c.camera_id
+    GROUP BY
+        hour,
+        o.camera_id,
+        c.description,
+        c.region,
+        c.district
+    ORDER BY hour DESC;
+
+    CREATE OR REPLACE VIEW busiest_cameras AS
+    SELECT
+        o.camera_id,
+        c.description,
+        c.region,
+        c.district,
+        c.latitude,
+        c.longitude,
+        AVG(o.total_vehicle_count) AS avg_vehicle_count,
+        MAX(o.total_vehicle_count) AS peak_vehicle_count,
+        COUNT(*) AS sample_count,
+        MAX(o.captured_at) AS latest_observation_time
+    FROM traffic_observations o
+    LEFT JOIN traffic_cameras c
+        ON o.camera_id = c.camera_id
+    GROUP BY
+        o.camera_id,
+        c.description,
+        c.region,
+        c.district,
+        c.latitude,
+        c.longitude
+    ORDER BY avg_vehicle_count DESC;
 ---
 apiVersion: apps/v1
 kind: Deployment

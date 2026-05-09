@@ -20,7 +20,7 @@ End-to-end flow after the latest changes:
 
 **Traffic Camera Poller** (`ingestion/camera_poller.py`) → **OpenFaaS `image-pipeline` function** → **YOLO TensorFlow Serving** (`yolo-service`) → **Postgres** (`traffic_observations` time-series rows in `traffic_monitoring`)
 
-Optional static camera metadata lives in **`traffic_cameras`** (loaded from HK government XML via `ingestion/import_camera_metadata.py`). The poller reads small JSON configs (often generated with `--limit`; do not point the default poller at hundreds of cameras unless you intend to).
+Optional static camera metadata lives in **`traffic_cameras`** (loaded from HK government XML via `ingestion/import_camera_metadata.py`). The poller reads JSON configs (often from **`generate_camera_config.py --sample` / `--limit`**). The poller itself also accepts **`--limit`** as a runtime cap independent of config generation.
 
 The OpenFaaS function accepts JSON (including base64 image and optional camera metadata), runs YOLO inference, returns per-class vehicle counts and latencies, and (when `DB_ENABLED=true`) inserts a row into Postgres. If Postgres is unreachable, inference still succeeds and the response includes `db_inserted: false` and a short `db_error` message. The function does **not** require `traffic_cameras` to exist.
 
@@ -34,7 +34,7 @@ The file **`Traffic_Camera_Locations_En.xml`** (from the [HK traffic snapshot im
 - **`traffic_observations`** stores each YOLO inference result over time (counts, latencies, etc.).
 - Dashboards and analytics should **`LEFT JOIN traffic_cameras`** on `camera_id` to enrich observations with location text and map coordinates. There is **no foreign key** yet so ad-hoc or test camera IDs still work.
 
-The repo includes the HK traffic camera metadata XML under data/Traffic_Camera_Locations_En.xml. It currently contains the full camera list, so generated poller configs should use --limit or region/district filters for local testing.
+The repo includes the HK traffic camera metadata XML under **`data/Traffic_Camera_Locations_En.xml`** (full list). Use **`generate_camera_config --limit`** / **`--sample`**, or region filters for small demos. The **`camera_poller --limit`** option caps cameras at ingest time without editing JSON.
 
 From the repo root:
 
@@ -63,13 +63,38 @@ python ingestion/generate_camera_config.py \
   --output ingestion/cameras.hk-island.json
 ```
 
-**4. Run the poller** on that subset:
+Approximate half the fleet (~450 cameras) with **stratified random** sampling (spread across regions) and optional fixed seed:
+
+```bash
+python ingestion/generate_camera_config.py \
+  --xml-file data/Traffic_Camera_Locations_En.xml \
+  --sample 450 \
+  --seed 42 \
+  --output ingestion/cameras.sample450.json
+```
+
+(use `--sample-strategy uniform` for i.i.d. random instead).
+
+**4. Run the poller** on that subset (see **Parallel camera ingestion** below for `--max-workers`):
 
 ```bash
 python ingestion/camera_poller.py \
   --camera-config ingestion/cameras.hk-island.json \
   --iterations 3 \
-  --interval-sec 10
+  --interval-sec 10 \
+  --max-workers 1
+```
+
+For **continuous** collection with a **target ~2‑minute cadence between round starts**, omit `--iterations` and use `--interval-sec 120`. Use **`--max-workers`** greater than 1 to overlap camera fetches and OpenFaaS calls (bounded parallelism). Large configs still stress YOLO/Postgres if workers are high; tune **`--request-timeout-sec`** as needed.
+
+Example (after OpenFaaS port-forward):
+
+```bash
+python ingestion/camera_poller.py \
+  --camera-config ingestion/cameras.sample450.json \
+  --interval-sec 120 \
+  --request-timeout-sec 120 \
+  --max-workers 20
 ```
 
 **5. Example join query** (after `kubectl exec … psql` or via port-forward):
@@ -95,6 +120,47 @@ ORDER BY o.captured_at DESC
 LIMIT 100;
 ```
 
+## Parallel camera ingestion (poller)
+
+`ingestion/camera_poller.py` can poll **many cameras concurrently** using **`ThreadPoolExecutor`**. **`--max-workers 1`** (default) preserves sequential behavior.
+
+- **`--max-workers N`** — at most **`N`** cameras are processed **in parallel** per round (HTTP fetch + OpenFaaS JSON payload when not `--dry-run`).
+- **`--limit M`** — use only the **first M cameras** from the JSON file after normalization (`0` = all). Handy so you do not accidentally run 900+ entries; independent of **`generate_camera_config --limit`**.
+- **`--interval-sec`** — target **minimum time between the start of one round and the start of the next**. If wall-clock work finishes sooner, the poller **sleeps the remainder**. If the round **exceeds** the interval (common under load), it **starts the next round immediately** and logs a warning.
+- End of each round: **summary statistics** (`cameras_attempted`, successes/failures, average latencies, average vehicle count on successes).
+
+Do **not** set **`--max-workers`** extremely high on a laptop against local Kubernetes—the bottleneck shifts to **OpenFaaS / YOLO / Postgres / port-forwards**. Start with **`10`** or **`20`** and scale up while watching errors and saturation. Parallel mode is aimed at **faster ingestion** and demonstrating **elastic / scaled** backends.
+
+**Sequential test:**
+
+```bash
+python ingestion/camera_poller.py \
+  --camera-config ingestion/cameras.hk-island.json \
+  --iterations 1 \
+  --max-workers 1
+```
+
+**Parallel test (20 cameras, 10 workers, 3 rounds):**
+
+```bash
+python ingestion/camera_poller.py \
+  --camera-config ingestion/cameras.hk-island.json \
+  --iterations 3 \
+  --interval-sec 120 \
+  --limit 20 \
+  --max-workers 10
+```
+
+**Stress-style sample (cap + concurrency):**
+
+```bash
+python ingestion/camera_poller.py \
+  --camera-config ingestion/cameras.generated.json \
+  --iterations 1 \
+  --limit 100 \
+  --max-workers 30
+```
+
 # Progress
 
 - Serverless **image-pipeline** function: HTTP ingress, YOLO call, vehicle breakdown (car / motorcycle / bus / truck), latencies, optional **Postgres** persistence (env-configured).
@@ -109,17 +175,32 @@ LIMIT 100;
 ## 1 Creating a Kubernetes Cluster and Install OpenFaas
 
 ### 1.1 Install Minikube
-For convenience, use minikube as a single-machine kubernetes cluster for development. Simply follow until step 2 in [MiniKube Doc](https://minikube.sigs.k8s.io/docs/start/)
+For convenience, use Minikube as a single-machine Kubernetes cluster for development. Follow the [Minikube start guide](https://minikube.sigs.k8s.io/docs/start/) until your cluster is running.
 
-Minikube contains a kubectl that can be used to interact with the cluster, which can be accessed by `minikube kubectl` (e.g. `minikube kubectl -- get po -A`). To complete the following step, we need to map `minkube kubectl` to `kubectl` so that we can directly use `kubectl` to interact with the cluster. 
+**kubectl:** Install the real `kubectl` binary (package manager or [official install docs](https://kubernetes.io/docs/tasks/tools/)) so your setup matches normal Kubernetes tutorials.
+
+If you use Minikube and `kubectl` is not installed separately, you can temporarily use Minikube’s bundled client in **the current terminal only**:
 
 ```bash
-ln -s $(which minikube) /usr/local/bin/kubectl
+alias kubectl="minikube kubectl --"
 ```
+
+That alias lasts until you close the shell. To keep it, add the same line to `~/.bashrc` or `~/.zshrc`.
+
+**Contexts:** `kubectl` does **not** automatically deploy to “the cloud.” It applies to **whichever Kubernetes cluster your current kubeconfig context points to.** For local work, typical context names include `minikube`, `docker-desktop`, or `kind-...`. Ensure you intend that cluster before running `kubectl apply`.
+
+Check that things look right:
+
+```bash
+kubectl config current-context
+kubectl get nodes
+```
+
+If the wrong cluster is selected, switch with `kubectl config use-context minikube` (or your Docker Desktop / kind context) before continuing.
 
 ### 1.2 Install OpenFaas
 
-Makesure your kubectl is connected to the cluster, and then run 
+Make sure `kubectl` is using the intended cluster context, then run
 
 ```bash
 arkade install openfaas-ce
@@ -208,13 +289,14 @@ python ingestion/camera_poller.py \
   --camera-config ingestion/cameras.example.json \
   --function-url http://127.0.0.1:8080/function/image-pipeline \
   --interval-sec 30 \
-  --iterations 5
+  --iterations 5 \
+  --max-workers 1
 ```
 
 Shorter example:
 
 ```bash
-python ingestion/camera_poller.py --iterations 3 --interval-sec 10
+python ingestion/camera_poller.py --iterations 3 --interval-sec 10 --max-workers 4
 ```
 
 ## 6 Inspect Postgres data
