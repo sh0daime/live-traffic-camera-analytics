@@ -2,23 +2,40 @@
 
 # Large-Scale Traffic Camera Image Processing for Traffic Analytics
 
-The goal is to provide an open-source replacement for [AWS Image Processing Application](https://github.com/aws-samples/lambda-refarch-imagerecognition) but have a focus on traffic camera data processing. 
+The goal is to provide an open-source replacement for [AWS Image Processing Application](https://github.com/aws-samples/lambda-refarch-imagerecognition), focused on traffic camera data.
 
-Basically it involves the following step
+**Original blueprint (conceptual parity with the AWS reference):**
 
-1. Edge traffic cameras continues to upload image to S3 storage in large scale (simulated by a python scripts that emitting real-time traffic CCTV snapshot images retrived from [HK OpenData Platform](https://data.gov.hk/en-data/dataset/hk-td-tis_2-traffic-snapshot-images))
-2. The upload triggers a serverless function (deployed in OpenFaas, replacing AWS Lambda) that processes one image. It will call several other services for analytics (step 3). 
-3. The serverless functions will mainly call the computer vision model (YOLO) deployed in the cluster, as a replacement of AWS Rekognition. It will analyze the number of cars in the image and return to the serverless function. (Can have more analysis and processing in parallel)
-4. The serverless functions store the analytics result (mainly the location, time and number of cars) into a Postgres database (as a replacement of AWS dynamodb). 
-5. Historical data is visualized in a frontend (also deployed as a serverless function in openfaas; or in other methods) that visualize the traffic trend in different regions and time.  
+1. Edge traffic cameras continually upload images to object storage at scale (simulated here by fetching real-time CCTV snapshots from the [HK OpenData Platform](https://data.gov.hk/en-data/dataset/hk-td-tis_2-traffic-snapshot-images)).
+2. Processing is triggered server-side (Here: **OpenFaaS**, standing in for AWS Lambda).
+3. Inference calls a deployed vision stack (Here: **YOLO via TensorFlow Serving**, standing in for AWS Rekognition) for vehicles per class (car / motorcycle / bus / truck).
+4. Results are persisted (Here: **Postgres** replaces DynamoDB)—time-series **observations**, optional **static camera metadata**, and (downstream of ingest) optional **forecasting / evaluation** rows.
+5. Historical trends would be surfaced in analytics / dashboards (**TODO:** standalone **traffic analytics dashboard / frontend** is still outstanding; Postgres **views** and direct queries suffice for demos today).
 
-Things are decoupled and deployed in kubernetes cluster, the serverless functions and computer vision model serving can scale easily and independently, which can allow a very large parallel processing of city-wise camera images. 
+Things are **decoupled** on Kubernetes: serverless handlers, CV serving, database, and the batch Spark workload can evolve and scale independently for city-scale camera fleets.
+
+---
+
+**What’s actually wired in this repository (beyond the analogy):**
+
+| Layer | Status |
+|--------|--------|
+| Live image path | **Poller → OpenFaaS `image-pipeline` → YOLO → Postgres `traffic_observations`** |
+| Camera metadata | Optional **`traffic_cameras`** (+ XML import, JSON camera configs) |
+| Batch analytics | **`spark/`** job retrains **each run on current observation history**, writes **`traffic_predictions`**, **`traffic_model_metrics`**, runs **backtests** → **`traffic_prediction_backtests`**; scheduled via **`deploy/spark-prediction-cronjob.yaml`** |
+| Human-facing analytics UI | **TODO:** unified **traffic analytics dashboard / frontend** (not shipped yet — use **`latest_traffic_predictions`**, **`latest_prediction_backtest_summary`**, and other SQL/views in Postgres for interim reporting). |
+
+---
 
 # Implemented pipeline (current)
 
 End-to-end flow after the latest changes:
 
-**Traffic Camera Poller** (`ingestion/camera_poller.py`) → **OpenFaaS `image-pipeline` function** → **YOLO TensorFlow Serving** (`yolo-service`) → **Postgres** (`traffic_observations` time-series rows in `traffic_monitoring`)
+**Live path:** **Traffic Camera Poller** (`ingestion/camera_poller.py`) → **OpenFaaS `image-pipeline`** → **YOLO TensorFlow Serving** (`yolo-service`) → **`traffic_observations`** in Postgres (`traffic_monitoring` database).
+
+**Batch path (Spark, optional CronJob):** reads **`traffic_observations`** (+ **`traffic_cameras`** joins), retrains **from scratch each run on the observation history snapshot** in the DB at that moment, appends **`traffic_predictions`**, **`traffic_model_metrics`**, evaluates past forecasts into **`traffic_prediction_backtests`** (when enabled). Artifact: **`spark/traffic_prediction_job.py`**, schedule **`deploy/spark-prediction-cronjob.yaml`** → CronJob **`traffic-spark-prediction`**.
+
+**Postgres artifact summary** (DDL in **`db/schema.sql`**; kube init via **`deploy/postgres.yaml`**): **`traffic_observations`**, **`traffic_cameras`**, **`traffic_predictions`**, **`traffic_model_metrics`**, **`traffic_prediction_backtests`**; analytical **views** (e.g. **`latest_traffic_predictions`**, **`latest_prediction_backtest_summary`**) for dashboards/queries — see schema file for full list.
 
 Optional static camera metadata lives in **`traffic_cameras`** (loaded from HK government XML via `ingestion/import_camera_metadata.py`). The poller reads JSON configs (often from **`generate_camera_config.py --sample` / `--limit`**). The poller itself also accepts **`--limit`** as a runtime cap independent of config generation.
 
@@ -282,12 +299,18 @@ python ingestion/camera_poller.py \
 
 # Progress
 
-- Serverless **image-pipeline** function: HTTP ingress, YOLO call, vehicle breakdown (car / motorcycle / bus / truck), latencies, optional **Postgres** persistence (env-configured).
-- **YOLO** model service (see `deploy/yolo.yaml` and `/tfserving`).
-- **Postgres** for analytics storage (see `deploy/postgres.yaml`).
-- **Camera poller** for continuous ingestion simulation (see `ingestion/`).
-- **Camera XML → `traffic_cameras` + filtered JSON configs** (`ingestion/import_camera_metadata.py`, `ingestion/generate_camera_config.py`, `data/`).
-- Frontend / historical visualization (step 5) not implemented yet.
+**Completed (core analytics pipeline):**
+
+- **OpenFaaS `image-pipeline`:** HTTP ingress, YOLO call, per-class counts (car / motorcycle / bus / truck), latencies; optional Postgres insert (`DB_ENABLED`); resilience when DB is down.
+- **YOLO / TensorFlow Serving** deployment artifacts (`deploy/yolo.yaml`).
+- **Postgres** deployment + **full schema**: `traffic_observations`, `traffic_cameras`; **prediction** tables `traffic_predictions`, `traffic_model_metrics`; **backtest** table `traffic_prediction_backtests`; plus views (traffic summaries, **`latest_traffic_predictions`**, **`latest_prediction_backtest_summary`**, …) — **`db/schema.sql`**, mirrored in **`deploy/postgres.yaml`** init ConfigMap where applicable.
+- **Ingest simulation:** **`ingestion/camera_poller.py`**, **`generate_camera_config.py`**, HK XML under **`data/`**, **`import_camera_metadata.py`** for **`traffic_cameras`** upserts.
+- **Spark batch forecasting + evaluation:** **`spark/traffic_prediction_job.py`** (RandomForest, lag/rolling features, effective horizon, hybrid congestion labeling, JDBC read/write); **`spark/Dockerfile`**, **`spark/requirements.txt`** (PySpark pin, JDBC image deps, **`numpy`** for MLlib); runbook **`spark/README.md`**.
+- **Kubernetes scheduling:** CronJob **`traffic-spark-prediction`** — **`deploy/spark-prediction-cronjob.yaml`** (`suspend` / delete to pause; see Spark section).
+
+**TODO:**
+
+- Unified **traffic analytics dashboard / frontend** atop observations + forecasts (beyond ad-hoc SQL / views).
 
 # Deployment
 
