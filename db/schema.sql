@@ -157,3 +157,107 @@ GROUP BY
     c.latitude,
     c.longitude
 ORDER BY avg_vehicle_count DESC;
+
+CREATE TABLE IF NOT EXISTS traffic_predictions (
+    id BIGSERIAL PRIMARY KEY,
+    camera_id TEXT NOT NULL,
+    prediction_made_at TIMESTAMPTZ NOT NULL,
+    target_time TIMESTAMPTZ NOT NULL,
+    horizon_minutes INTEGER NOT NULL,
+
+    predicted_vehicle_count DOUBLE PRECISION NOT NULL,
+    predicted_congestion_level TEXT,
+
+    model_name TEXT NOT NULL,
+    model_version TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_traffic_predictions_camera_time
+ON traffic_predictions (camera_id, prediction_made_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_traffic_predictions_target_time
+ON traffic_predictions (target_time DESC);
+
+CREATE TABLE IF NOT EXISTS traffic_model_metrics (
+    id BIGSERIAL PRIMARY KEY,
+    model_name TEXT NOT NULL,
+    model_version TEXT,
+    trained_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    horizon_minutes INTEGER NOT NULL,
+    num_training_rows INTEGER,
+    num_test_rows INTEGER,
+    mae DOUBLE PRECISION,
+    rmse DOUBLE PRECISION,
+    baseline_mae DOUBLE PRECISION,
+    baseline_rmse DOUBLE PRECISION,
+    notes TEXT
+);
+
+CREATE OR REPLACE VIEW latest_traffic_predictions AS
+SELECT DISTINCT ON (p.camera_id)
+    p.camera_id,
+    c.description,
+    c.region,
+    c.district,
+    c.latitude,
+    c.longitude,
+    p.prediction_made_at,
+    p.target_time,
+    p.horizon_minutes,
+    p.predicted_vehicle_count,
+    p.predicted_congestion_level,
+    p.model_name,
+    p.model_version
+FROM traffic_predictions p
+LEFT JOIN traffic_cameras c
+    ON p.camera_id = c.camera_id
+ORDER BY p.camera_id, p.prediction_made_at DESC;
+
+CREATE TABLE IF NOT EXISTS traffic_prediction_backtests (
+    id BIGSERIAL PRIMARY KEY,
+    prediction_id BIGINT NOT NULL,
+    camera_id TEXT NOT NULL,
+    prediction_made_at TIMESTAMPTZ NOT NULL,
+    target_time TIMESTAMPTZ NOT NULL,
+    horizon_minutes INTEGER NOT NULL,
+
+    predicted_vehicle_count DOUBLE PRECISION NOT NULL,
+    actual_vehicle_count DOUBLE PRECISION NOT NULL,
+    absolute_error DOUBLE PRECISION NOT NULL,
+    squared_error DOUBLE PRECISION NOT NULL,
+
+    predicted_congestion_level TEXT,
+    actual_congestion_level TEXT,
+    congestion_match BOOLEAN,
+
+    model_name TEXT NOT NULL,
+    model_version TEXT,
+    evaluated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT uq_traffic_prediction_backtests_prediction_id
+    UNIQUE (prediction_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_prediction_backtests_camera_time
+ON traffic_prediction_backtests (camera_id, target_time DESC);
+
+CREATE INDEX IF NOT EXISTS idx_prediction_backtests_model_time
+ON traffic_prediction_backtests (model_name, model_version, target_time DESC);
+
+CREATE OR REPLACE VIEW latest_prediction_backtest_summary AS
+SELECT
+    model_name,
+    model_version,
+    horizon_minutes,
+    COUNT(*) AS evaluated_predictions,
+    AVG(absolute_error) AS mae,
+    SQRT(AVG(squared_error)) AS rmse,
+    AVG(CASE WHEN congestion_match THEN 1.0 ELSE 0.0 END) AS congestion_accuracy,
+    MIN(target_time) AS first_target_time,
+    MAX(target_time) AS latest_target_time,
+    MAX(evaluated_at) AS latest_evaluated_at
+FROM traffic_prediction_backtests
+GROUP BY model_name, model_version, horizon_minutes
+ORDER BY latest_evaluated_at DESC;

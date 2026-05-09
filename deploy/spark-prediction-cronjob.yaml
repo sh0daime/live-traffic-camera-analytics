@@ -1,0 +1,59 @@
+# Kubernetes CronJob: Spark batch traffic prediction (local mode in-container).
+#
+# Before applying: build and push the image, replacing yourdockerhubusername below.
+#   docker build -t yourdockerhubusername/traffic-spark-prediction:latest ./spark
+#   docker push yourdockerhubusername/traffic-spark-prediction:latest
+
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: traffic-spark-prediction
+spec:
+  schedule: "*/15 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 5
+  failedJobsHistoryLimit: 8
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 1200
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: traffic-spark-prediction
+              # TODO: replace yourdockerhubusername with your Docker Hub username (or registry path).
+              image: sh0daime/traffic-spark-prediction:latest
+              imagePullPolicy: Always
+              command: ["/opt/spark/bin/spark-submit"]
+              args:
+                - "--jars"
+                - "/opt/spark/jars/postgresql-42.7.3.jar"
+                - "/app/traffic_prediction_job.py"
+                - "--db-host"
+                - "traffic-postgres.default.svc.cluster.local"
+                - "--db-port"
+                - "5432"
+                - "--db-name"
+                - "traffic_monitoring"
+                - "--db-user"
+                - "traffic_user"
+                - "--db-password"
+                - "traffic_password"
+                - "--horizon-minutes"
+                - "15"
+                - "--bucket-minutes"
+                - "1"
+                - "--min-training-rows"
+                - "20"
+                - "--backtest-grace-minutes"
+                - "5"
+                - "--backtest-lookback-hours"
+                - "24"
+              resources:
+                requests:
+                  cpu: "500m"
+                  memory: "1Gi"
+                limits:
+                  cpu: "2"
+                  memory: "3Gi"

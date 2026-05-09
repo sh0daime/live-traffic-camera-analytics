@@ -8,7 +8,7 @@ Basically it involves the following step
 
 1. Edge traffic cameras continues to upload image to S3 storage in large scale (simulated by a python scripts that emitting real-time traffic CCTV snapshot images retrived from [HK OpenData Platform](https://data.gov.hk/en-data/dataset/hk-td-tis_2-traffic-snapshot-images))
 2. The upload triggers a serverless function (deployed in OpenFaas, replacing AWS Lambda) that processes one image. It will call several other services for analytics (step 3). 
-3. The serverless functions will mainly call the computer vision model (YOLO) deployed in the cluster, as a replacement of AWS rekognition. It will analyze the number of cars in the image and return to the serverless function. (Can have more analysis and processing in parallel)
+3. The serverless functions will mainly call the computer vision model (YOLO) deployed in the cluster, as a replacement of AWS Rekognition. It will analyze the number of cars in the image and return to the serverless function. (Can have more analysis and processing in parallel)
 4. The serverless functions store the analytics result (mainly the location, time and number of cars) into a Postgres database (as a replacement of AWS dynamodb). 
 5. Historical data is visualized in a frontend (also deployed as a serverless function in openfaas; or in other methods) that visualize the traffic trend in different regions and time.  
 
@@ -25,6 +25,125 @@ Optional static camera metadata lives in **`traffic_cameras`** (loaded from HK g
 The OpenFaaS function accepts JSON (including base64 image and optional camera metadata), runs YOLO inference, returns per-class vehicle counts and latencies, and (when `DB_ENABLED=true`) inserts a row into Postgres. If Postgres is unreachable, inference still succeeds and the response includes `db_inserted: false` and a short `db_error` message. The function does **not** require `traffic_cameras` to exist.
 
 Database schema is defined in `db/schema.sql`. Kubernetes applies the same schema on first startup via `deploy/postgres.yaml` (mounted into the Postgres image `docker-entrypoint-initdb.d`). **Existing** Postgres volumes created before the `traffic_cameras` table was added need a one-time apply of the new DDL (re-run the `CREATE TABLE` / index statements from `db/schema.sql`, or recreate the database).
+
+## Spark-Based Traffic Prediction Pipeline
+
+The Spark job performs **scheduled batch prediction**: it periodically reads accumulated rows in Postgres, retrains/evaluates a supervised model over that history, and writes short-range future vehicle-count predictions back to Postgres. It does **not** replace the **live OpenFaaS + YOLO** image-processing path near real-time; that path captures images and appends **`traffic_observations`**, while this CronJob is a downstream batch forecaster built on those observations.
+
+**Runbook (all CLI flags, `spark-submit`, Docker):** [spark/README.md](spark/README.md)
+
+As an optional batch layer, the repo includes a Spark job that trains a simple supervised model over historical Postgres observations and emits short-range camera-level forecasts. This is **not** true roadway congestion derived from speeds or travel time; it predicts **YOLO-derived vehicle counts** aggregated into time buckets on each camera channel, then derives a coarse **traffic-density proxy** (“low”, “medium”, “high”).
+
+**Congestion labels.** The congestion level is a camera-level traffic-density proxy derived from predicted (or actual) vehicle count. The implementation uses a **hybrid absolute + percentile** rule so that very small fractional predictions (for example well under 1 vehicle) are always **low**, instead of being labeled **high** purely because historical percentiles were near zero.
+
+**Effective forecast horizon.** The job converts requested `--horizon-minutes` into an integer number of `--bucket-minutes` steps (`horizon_steps = round(...)`). **`effective_horizon_minutes = horizon_steps × bucket_minutes`** is what the model uses as the supervised lead target, what is stored as **`horizon_minutes`** on each prediction row, and how **`target_time`** is computed (**`bucket_ts` + effective_horizon**), keeping training, persistence, and backtesting aligned. If the requested horizon is **not** divisible by the bucket width, the effective horizon may differ slightly from the CLI value (for example 15 minutes requested with 2-minute buckets → **8** steps → **16** effective minutes); startup logs print **requested** vs **effective**.
+
+For the **simplest demo** (requested horizon matches stored horizon), use **`--horizon-minutes 15`** with **`--bucket-minutes 1`**.
+
+- The job reads `traffic_observations` and joins `traffic_cameras` metadata over JDBC.
+- It buckets `captured_at` by `--bucket-minutes`, averages `total_vehicle_count` per bucket, and builds lag, rolling, and calendar features plus a `lead(...)` target **`horizon_steps`** buckets ahead, where **`horizon_steps`** derives from the requested horizon and bucket size; the **stored** **`horizon_minutes`** and **`target_time`** use the **effective** horizon described above.
+- It fits a **Spark MLlib** `RandomForestRegressor` (with `StringIndexer` on `camera_id`, `region`, `district` when present) using a chronological ~80%/20% train-test split across all clean rows for evaluation metrics.
+- It writes forecasts to **`traffic_predictions`**, appends **`traffic_model_metrics`**, and does **not** delete older prediction rows yet.
+- Each CronJob run **backtests earlier predictions** whose **`target_time`** has already matured: it selects rows not yet recorded in **`traffic_prediction_backtests`**, joins them to the same **`aggregated`** bucketed YOLO vehicle counts (**`camera_id`** + **`target_time`** = **`bucket_ts`**), derives **absolute / squared errors** and congestion labels versus **actual_vehicle_count**, and appends **`traffic_prediction_backtests`**. **`latest_prediction_backtest_summary`** summarizes MAE, RMSE, and congestion hit-rate per model/version/horizon.
+- A convenience view **`latest_traffic_predictions`** joins the latest prediction per camera to static camera dimensions for dashboards.
+- The Kubernetes manifest **`deploy/spark-prediction-cronjob.yaml`** runs the job periodically as **`traffic-spark-prediction`**, using **Spark local mode inside the CronJob pod** (simple MVP; executor pods via native Spark-on-Kubernetes would be a later extension).
+
+**Behavioral notes:**
+
+- With **few** accumulated observations per camera, evaluation may still run, but forecasts are unreliable; if there are **fewer clean rows than** `--min-training-rows` after dropping incomplete lag/target rows, the job **exits cleanly**, logs a warning, optionally records a **`traffic_model_metrics`** row noting insufficient training data (`--dry-run` skips JDBC writes entirely).
+- If cameras lack enough history for lag/rolling features (**no inference-ready rows**), the job still **exits 0**, logs **`INSUFFICIENT_INFERENCE_ROWS`**, writes a **`traffic_model_metrics`** row (unless `--dry-run`), and skips **`traffic_predictions`** writes.
+- **Backtesting** only creates rows once a **`target_time`** satisfies **`≤ now − --backtest-grace-minutes`** and falls inside the **`--backtest-lookback-hours`** window, and **an observation exists in the bucket** matching that **`target_time`**. Example: **`horizon_minutes=15`** and **`backtest-grace-minutes=5`** means you normally see the first **`traffic_prediction_backtests`** rows roughly **≥ ~20 minutes** after the earliest predictions landed. Rows without matching buckets (ingest outage or rounding mismatch) are skipped until observations appear.
+- Use **`--disable-backtest`** to skip DB reads/writes for backtests entirely. With **`--dry-run`**, the backtest pipelines still compute and **log**, but **`traffic_prediction_backtests`** is **not** written.
+- **Meaningful** models usually need continuous poller ingestion for **several hours** or preferably **one to two days** so percentiles and lags stabilize.
+
+### Setup commands
+
+**1.** Apply schema updates against a Postgres you can reach (example via port-forward):
+
+```bash
+kubectl port-forward svc/traffic-postgres 15432:5432
+
+PGPASSWORD=traffic_password psql \
+  -h localhost \
+  -p 15432 \
+  -U traffic_user \
+  -d traffic_monitoring \
+  -f db/schema.sql
+```
+
+**2.** Manual / local Spark test (downloads JDBC via `--packages` unless you bake a jar):
+
+```bash
+spark-submit \
+  --packages org.postgresql:postgresql:42.7.3 \
+  spark/traffic_prediction_job.py \
+  --db-host localhost \
+  --db-port 15432 \
+  --horizon-minutes 15 \
+  --bucket-minutes 1
+```
+
+**3.** Build and push the CronJob container image (`spark/Dockerfile` bakes the PostgreSQL JDBC driver):
+
+```bash
+docker build -t yourdockerhubusername/traffic-spark-prediction:latest ./spark
+docker push yourdockerhubusername/traffic-spark-prediction:latest
+```
+
+**4.** Deploy the CronJob (edit the image name in the manifest if needed):
+
+```bash
+kubectl apply -f deploy/spark-prediction-cronjob.yaml
+```
+
+After this, **Kubernetes runs the workload on its own**: it creates **`Job`**s on **`spec.schedule`** in that manifest (default **every 15 minutes**, `*/15 * * * *`). Verify with `kubectl get cronjobs` and `kubectl get jobs`. Step **5** is only if you want a run **now** instead of waiting for the next tick.
+
+**5.** Trigger a one-off job from the CronJob:
+
+```bash
+kubectl create job \
+  --from=cronjob/traffic-spark-prediction \
+  traffic-spark-prediction-manual
+```
+
+**6.** Inspect pod logs (replace with the actual pod name if you use a generated suffix):
+
+```bash
+kubectl logs job/traffic-spark-prediction-manual
+```
+
+**7.** Query latest predictions after a successful run:
+
+```bash
+PGPASSWORD=traffic_password psql \
+  -h localhost \
+  -p 15432 \
+  -U traffic_user \
+  -d traffic_monitoring \
+  -c "SELECT * FROM latest_traffic_predictions LIMIT 10;"
+```
+
+**8.** Inspect recent prediction vs. actual evaluations (requires schema applied and matured predictions):
+
+```bash
+PGPASSWORD=traffic_password psql \
+  -h localhost \
+  -p 15432 \
+  -U traffic_user \
+  -d traffic_monitoring \
+  -c "SELECT * FROM traffic_prediction_backtests ORDER BY evaluated_at DESC LIMIT 20;"
+```
+
+Aggregate quality by deployed model/version:
+
+```bash
+PGPASSWORD=traffic_password psql \
+  -h localhost \
+  -p 15432 \
+  -U traffic_user \
+  -d traffic_monitoring \
+  -c "SELECT * FROM latest_prediction_backtest_summary;"
+```
 
 ## Camera metadata
 
