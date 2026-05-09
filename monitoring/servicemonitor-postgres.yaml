@@ -1,0 +1,22 @@
+# Requires Prometheus Operator from kube-prometheus-stack (release: traffic-monitoring).
+# Prometheus must allow cross-namespace ServiceMonitor discovery (see prometheus-values.yaml).
+
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: traffic-postgres-exporter
+  namespace: monitoring
+  labels:
+    app: traffic-postgres-exporter
+    release: traffic-monitoring
+spec:
+  namespaceSelector:
+    matchNames:
+      - default
+  selector:
+    matchLabels:
+      app: traffic-postgres-exporter
+  endpoints:
+    - port: metrics
+      interval: 30s
+      scrapeTimeout: 15s

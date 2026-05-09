@@ -1,0 +1,64 @@
+# Helm values for prometheus-community/kube-prometheus-stack
+# Used by: helm upgrade --install traffic-monitoring prometheus-community/kube-prometheus-stack ...
+#
+# Goal: Prometheus + Grafana + kube-state-metrics + node-exporter suitable for local clusters
+# (Docker Desktop / Minikube / kind). Tune resources if your cluster is small.
+#
+# Grafana admin login:
+#   User: admin
+#   Password: value of grafana.adminPassword below (CHANGE THIS before shared demos).
+
+alertmanager:
+  # Fewer moving parts for course clusters; enable if you want alerting routes/receivers.
+  enabled: false
+
+defaultRules:
+  create: true
+
+grafana:
+  enabled: true
+  # Matches README port-forward service name: svc/traffic-monitoring-grafana
+  fullnameOverride: traffic-monitoring-grafana
+  # Local demo only. Change before sharing a live cluster.
+  adminPassword: changeme
+  persistence:
+    enabled: false
+  service:
+    type: ClusterIP
+
+  # Remote Grafana Image Renderer (Chromium) — enables Share → Export → Save image / panel PNG export.
+  # Deploys a separate Deployment + Service in the same namespace as Grafana. Uses extra CPU/RAM; scale down by setting enabled: false.
+  imageRenderer:
+    enabled: true
+    replicas: 1
+    resources:
+      requests:
+        cpu: 100m
+        memory: 768Mi
+      limits:
+        # Chromium peaks above 1Gi during startup on many clusters; too-low limits prolong ContainerCreating / OOMKill.
+        memory: 2Gi
+    # If Grafana cannot reach the renderer after upgrade, try limiting ingress rules off:
+    # networkPolicy:
+    #   limitIngress: false
+
+prometheus:
+  enabled: true
+  prometheusSpec:
+    retention: 7d
+    scrapeInterval: 30s
+    # Discover ServiceMonitors/PodMonitors in any namespace without requiring the Helm release label.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    probeSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    resources:
+      requests:
+        cpu: 200m
+        memory: 512Mi
+
+kube-state-metrics:
+  enabled: true
+
+prometheus-node-exporter:
+  enabled: true
