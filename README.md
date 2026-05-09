@@ -23,6 +23,8 @@ Things are **decoupled** on Kubernetes: serverless handlers, CV serving, databas
 | Live image path | **Poller → OpenFaaS `image-pipeline` → YOLO → Postgres `traffic_observations`** |
 | Camera metadata | Optional **`traffic_cameras`** (+ XML import, JSON camera configs) |
 | Batch analytics | **`spark/`** job retrains **each run on current observation history**, writes **`traffic_predictions`**, **`traffic_model_metrics`**, runs **backtests** → **`traffic_prediction_backtests`**; scheduled via **`deploy/spark-prediction-cronjob.yaml`** |
+| Infrastructure observability | **Prometheus + Grafana** (`kube-prometheus-stack`), ServiceMonitors/PodMonitors, optional Postgres exporter — install/runbook **[monitoring/README.md](monitoring/README.md)** |
+| YOLO autoscaling (optional) | **Horizontal Pod Autoscaler** on **`yolo-deployment`** (CPU) — manifests **`deploy/yolo-hpa.yaml`**, prerequisites (**metrics-server**), load tests — **[autoscaling/README.md](autoscaling/README.md)** |
 | Human-facing analytics UI | **TODO:** unified **traffic analytics dashboard / frontend** (not shipped yet — use **`latest_traffic_predictions`**, **`latest_prediction_backtest_summary`**, and other SQL/views in Postgres for interim reporting). |
 
 ---
@@ -32,6 +34,8 @@ Things are **decoupled** on Kubernetes: serverless handlers, CV serving, databas
 End-to-end flow after the latest changes:
 
 **Live path:** **Traffic Camera Poller** (`ingestion/camera_poller.py`) → **OpenFaaS `image-pipeline`** → **YOLO TensorFlow Serving** (`yolo-service`) → **`traffic_observations`** in Postgres (`traffic_monitoring` database).
+
+**Operations (optional, separate installs):** **[Prometheus / Grafana](monitoring/README.md)** for Kubernetes and pipeline infra metrics (distinct from a future traffic analytics UI). **[YOLO CPU autoscaling](autoscaling/README.md)** via **`deploy/yolo-hpa.yaml`** (requires **metrics-server**).
 
 **Batch path (Spark, optional CronJob):** reads **`traffic_observations`** (+ **`traffic_cameras`** joins), retrains **from scratch each run on the observation history snapshot** in the DB at that moment, appends **`traffic_predictions`**, **`traffic_model_metrics`**, evaluates past forecasts into **`traffic_prediction_backtests`** (when enabled). Artifact: **`spark/traffic_prediction_job.py`**, schedule **`deploy/spark-prediction-cronjob.yaml`** → CronJob **`traffic-spark-prediction`**.
 
@@ -302,7 +306,9 @@ python ingestion/camera_poller.py \
 **Completed (core analytics pipeline):**
 
 - **OpenFaaS `image-pipeline`:** HTTP ingress, YOLO call, per-class counts (car / motorcycle / bus / truck), latencies; optional Postgres insert (`DB_ENABLED`); resilience when DB is down.
-- **YOLO / TensorFlow Serving** deployment artifacts (`deploy/yolo.yaml`).
+- **YOLO / TensorFlow Serving** deployment (`deploy/yolo.yaml`): TensorFlow Serving behind **`yolo-service`**; resource requests for Metrics/HPA.
+- **YOLO CPU autoscaling (optional):** `HorizontalPodAutoscaler` **`deploy/yolo-hpa.yaml`** — full setup, metrics-server, and load-testing notes in **[autoscaling/README.md](autoscaling/README.md)** (repo root **`make autoscaling-install`**).
+- **Infrastructure monitoring (optional):** Prometheus + Grafana via Helm **`kube-prometheus-stack`**, dashboards, exporters — **[monitoring/README.md](monitoring/README.md)** (`make monitoring-install`).
 - **Postgres** deployment + **full schema**: `traffic_observations`, `traffic_cameras`; **prediction** tables `traffic_predictions`, `traffic_model_metrics`; **backtest** table `traffic_prediction_backtests`; plus views (traffic summaries, **`latest_traffic_predictions`**, **`latest_prediction_backtest_summary`**, …) — **`db/schema.sql`**, mirrored in **`deploy/postgres.yaml`** init ConfigMap where applicable.
 - **Ingest simulation:** **`ingestion/camera_poller.py`**, **`generate_camera_config.py`**, HK XML under **`data/`**, **`import_camera_metadata.py`** for **`traffic_cameras`** upserts.
 - **Spark batch forecasting + evaluation:** **`spark/traffic_prediction_job.py`** (RandomForest, lag/rolling features, effective horizon, hybrid congestion labeling, JDBC read/write); **`spark/Dockerfile`**, **`spark/requirements.txt`** (PySpark pin, JDBC image deps, **`numpy`** for MLlib); runbook **`spark/README.md`**.
@@ -359,6 +365,8 @@ From the **repository root** (adjust paths if needed):
 
 ```bash
 kubectl apply -f deploy/yolo.yaml
+# Optional: Horizontal Pod Autoscaler — needs metrics-server (see §3.2 and [autoscaling/README.md](autoscaling/README.md))
+kubectl apply -f deploy/yolo-hpa.yaml
 ```
 
 **B. Deploy Postgres:**
@@ -376,7 +384,23 @@ kubectl rollout status deploy/traffic-postgres
 
 The Postgres service is reachable inside the cluster as `traffic-postgres.default.svc.cluster.local:5432`.
 
-## 3 Deploy OpenFaas Serverless Function
+## 3 Observability and autoscaling (optional)
+
+These layers are **not** required for the core ingest path but are useful for demos and coursework reports.
+
+### 3.1 Prometheus / Grafana (infrastructure metrics)
+
+Install **kube-prometheus-stack** into the **`monitoring`** namespace, import the infra dashboard, forward Grafana, validate scrape targets, and troubleshoot empty panels. This stack observes **pods, OpenFaaS gateway metrics, YOLO, Postgres (plus exporter), Spark CronJob signals**, etc. It does **not** replace **metrics-server** for **`kubectl top`** or Kubernetes **HPA**.
+
+**→ Full instructions:** [monitoring/README.md](monitoring/README.md)
+
+### 3.2 YOLO Horizontal Pod Autoscaler (CPU)
+
+Apply **`deploy/yolo-hpa.yaml`** after **`deploy/yolo.yaml`**. **CPU-based HPA** needs **metrics-server** (`kubectl top pods` working). OpenFaaS **`image-pipeline`** scaling is separate from scaling **`yolo-deployment`**.
+
+**→ Full instructions:** [autoscaling/README.md](autoscaling/README.md)
+
+## 4 Deploy OpenFaas Serverless Function
 
 **Important:** OpenFaaS does not run `handler.py` directly from the repo. It runs a **Docker image** built from the function directory. Therefore, after modifying the function code (`handler.py`, `requirements.txt`, etc.), you must **rebuild and push** that image before deploying. Use **`faas-cli up`** for the full build-push-deploy flow, or run `faas-cli build`, `faas-cli push`, then `faas-cli deploy` in order.
 
@@ -398,7 +422,7 @@ faas-cli deploy
 
 `openfaas/stack.yaml` sets function environment variables (YOLO URL, DB host, `DB_ENABLED`, etc.). Override defaults there or in your OpenFaaS dashboard as needed.
 
-## 4 Port-forward OpenFaaS gateway (local testing)
+## 5 Port-forward OpenFaaS gateway (local testing)
 
 **D. Port forward OpenFaaS gateway:**
 
@@ -408,7 +432,7 @@ kubectl port-forward -n openfaas svc/gateway 8080:8080
 
 Then use `http://127.0.0.1:8080/function/image-pipeline` as the function URL from your machine.
 
-## 5 Testing
+## 6 Testing
 
 Install Python dependencies for local scripts if needed:
 
@@ -441,7 +465,7 @@ Shorter example:
 python ingestion/camera_poller.py --iterations 3 --interval-sec 10 --max-workers 4
 ```
 
-## 6 Inspect Postgres data
+## 7 Inspect Postgres data
 
 **G. Check Postgres data:**
 

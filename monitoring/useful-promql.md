@@ -233,6 +233,43 @@ sum by (pod) (
 
 ---
 
+## Horizontal Pod Autoscaler (YOLO)
+
+These come from **kube-state-metrics** (observability only). **HPA decisions use Metrics Server (`metrics.k8s.io`)**, not Prometheus, unless you deploy a custom adapter.
+
+Exact metric **names/labels** can vary slightly by kube-state-metrics release; use Prometheus **Metrics** browser if a query returns empty.
+
+### HPA current replicas
+
+```promql
+kube_horizontalpodautoscaler_status_current_replicas{
+  horizontalpodautoscaler="yolo-deployment-hpa",
+  namespace="default"
+}
+```
+
+### HPA desired replicas
+
+```promql
+kube_horizontalpodautoscaler_status_desired_replicas{
+  horizontalpodautoscaler="yolo-deployment-hpa",
+  namespace="default"
+}
+```
+
+### HPA target metric status (CPU/memory/external — series shape varies)
+
+```promql
+kube_horizontalpodautoscaler_status_target_metric{
+  horizontalpodautoscaler="yolo-deployment-hpa",
+  namespace="default"
+}
+```
+
+**Note:** Some clusters expose target condition metrics under different names (for example `kube_horizontalpodautoscaler_spec_*` or status condition metrics). Prefer **`kubectl describe hpa yolo-deployment-hpa`** when debugging scaling decisions.
+
+---
+
 ## Metrics-server vs Prometheus
 
 **Prometheus does not rely on Kubernetes metrics-server** for these scrapes. metrics-server feeds `kubectl top`; Prometheus uses its own exporters (cAdvisor/kube-state-metrics/node-exporter). If `kubectl top` fails, your infra dashboards can still work once Prometheus targets are **UP**.

@@ -7,7 +7,8 @@ These names match YAML checked into **this repository** (`deploy/`, `openfaas/st
 | Postgres workload | default (`deploy/postgres.yaml` has no `metadata.namespace`) | Deployment | `traffic-postgres` | Pod label `app: traffic-postgres` |
 | Postgres API | default | Service | `traffic-postgres` | Port **5432** (CLI/psql examples use port-forward from README root) |
 | Postgres credentials | default | Secret | `traffic-postgres-secret` | Keys `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` |
-| YOLO serving | default | Deployment | `yolo-deployment` | Pod label `app: yolo-serving` |
+| YOLO serving | default | Deployment | `yolo-deployment` | Pod label `app: yolo-serving`; CPU/mem requests in `deploy/yolo.yaml` for HPA |
+| YOLO HPA | default | HorizontalPodAutoscaler | `yolo-deployment-hpa` | Scales `yolo-deployment` on CPU **Utilization** (see `deploy/yolo-hpa.yaml`, `autoscaling/README.md`) |
 | YOLO service | default | Service | `yolo-service` | Port **8501** (OpenFaaS `YOLO_URL` points here) |
 | Spark prediction batch | default | CronJob | `traffic-spark-prediction` | Creates Jobs/pods named `traffic-spark-prediction-*` |
 | Spark image | default | Container in CronJob pod | `traffic-spark-prediction` | Image tag set in `deploy/spark-prediction-cronjob.yaml` |
