@@ -1,0 +1,43 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: traffic-frontend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: traffic-frontend
+  template:
+    metadata:
+      labels:
+        app: traffic-frontend
+    spec:
+      containers:
+        - name: frontend
+          image: sh0daime/comp4651s26g3-frontend:latest
+          ports:
+            - containerPort: 8000
+          env:
+            - name: DB_HOST
+              value: "traffic-postgres.default.svc.cluster.local"
+            - name: DB_PORT
+              value: "5432"
+            - name: DB_NAME
+              value: "traffic_monitoring"
+            - name: DB_USER
+              value: "traffic_user"
+            - name: DB_PASSWORD
+              value: "traffic_password"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: traffic-frontend
+spec:
+  type: NodePort
+  ports:
+    - port: 80
+      targetPort: 8000
+      nodePort: 30080
+  selector:
+    app: traffic-frontend
