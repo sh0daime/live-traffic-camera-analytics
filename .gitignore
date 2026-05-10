@@ -23,5 +23,5 @@ frontend/dashboard/dist/
 # IDE
 .vscode/
 
-# md
-*.md
+# Local dev tools / temp scripts (SOP, dev-docs, bat files, seed scripts)
+temp/

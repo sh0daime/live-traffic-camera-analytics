@@ -102,6 +102,31 @@ class RawDataItem(BaseModel):
     created_at: Optional[str]
 
 
+class PredictionItem(BaseModel):
+    id: int
+    camera_id: str
+    prediction_made_at: Optional[str]
+    target_time: Optional[str]
+    horizon_minutes: int
+    predicted_vehicle_count: float
+    predicted_congestion_level: Optional[str]
+    model_name: str
+    model_version: Optional[str]
+
+
+class ModelMetricItem(BaseModel):
+    model_name: str
+    model_version: Optional[str]
+    horizon_minutes: int
+    num_training_rows: Optional[int]
+    num_test_rows: Optional[int]
+    mae: Optional[float]
+    rmse: Optional[float]
+    baseline_mae: Optional[float]
+    baseline_rmse: Optional[float]
+    notes: Optional[str]
+
+
 # ===== API Endpoints =====
 
 @app.get("/api/raw-data", response_model=List[RawDataItem])
@@ -161,6 +186,78 @@ def api_raw_data(
             "confidence_threshold": r[15],
             "raw_detection_count": r[16],
             "created_at": _fmt(r[17]),
+        }
+        for r in rows
+    ]
+
+
+@app.get("/api/predictions", response_model=List[PredictionItem])
+def api_predictions(camera_id: Optional[str] = None, limit: int = 50):
+    """Return traffic predictions from Spark model."""
+    conn = get_db_conn()
+    cur = conn.cursor()
+    sql = """
+        SELECT id, camera_id, prediction_made_at, target_time, horizon_minutes,
+               predicted_vehicle_count, predicted_congestion_level,
+               model_name, model_version
+        FROM traffic_predictions
+        WHERE 1=1
+    """
+    params = []
+    if camera_id:
+        sql += " AND camera_id = %s"
+        params.append(camera_id)
+    sql += " ORDER BY prediction_made_at DESC LIMIT %s"
+    params.append(limit)
+    cur.execute(sql, params)
+    rows = cur.fetchall()
+    cur.close()
+    conn.close()
+    return [
+        {
+            "id": r[0],
+            "camera_id": r[1],
+            "prediction_made_at": r[2].isoformat() if r[2] else None,
+            "target_time": r[3].isoformat() if r[3] else None,
+            "horizon_minutes": r[4],
+            "predicted_vehicle_count": float(r[5]) if r[5] is not None else 0.0,
+            "predicted_congestion_level": r[6],
+            "model_name": r[7],
+            "model_version": r[8],
+        }
+        for r in rows
+    ]
+
+
+@app.get("/api/model-metrics", response_model=List[ModelMetricItem])
+def api_model_metrics():
+    """Return model performance metrics."""
+    conn = get_db_conn()
+    cur = conn.cursor()
+    cur.execute(
+        """
+        SELECT model_name, model_version, horizon_minutes,
+               num_training_rows, num_test_rows,
+               mae, rmse, baseline_mae, baseline_rmse, notes
+        FROM traffic_model_metrics
+        ORDER BY horizon_minutes ASC
+        """
+    )
+    rows = cur.fetchall()
+    cur.close()
+    conn.close()
+    return [
+        {
+            "model_name": r[0],
+            "model_version": r[1],
+            "horizon_minutes": r[2],
+            "num_training_rows": r[3],
+            "num_test_rows": r[4],
+            "mae": float(r[5]) if r[5] is not None else None,
+            "rmse": float(r[6]) if r[6] is not None else None,
+            "baseline_mae": float(r[7]) if r[7] is not None else None,
+            "baseline_rmse": float(r[8]) if r[8] is not None else None,
+            "notes": r[9],
         }
         for r in rows
     ]

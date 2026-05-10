@@ -28,4 +28,10 @@ export const fetchCameraDetail = (cameraId) =>
 export const fetchRawData = (cameraId, limit = 50, offset = 0) =>
   api.get('/raw-data', { params: { camera_id: cameraId, limit, offset } }).then(r => r.data);
 
+export const fetchPredictions = (cameraId, limit = 50) =>
+  api.get('/predictions', { params: { camera_id: cameraId, limit } }).then(r => r.data);
+
+export const fetchModelMetrics = () =>
+  api.get('/model-metrics').then(r => r.data);
+
 export default api;

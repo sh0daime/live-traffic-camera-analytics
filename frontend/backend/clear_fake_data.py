@@ -1,4 +1,4 @@
-"""
+r"""
 Clear all fake data from Postgres so you can populate with real data via camera_poller.
 
 WARNING: This deletes ALL rows from traffic_observations where camera_id starts with 'FAKE-'.
@@ -6,7 +6,7 @@ It does NOT delete real camera records or metadata.
 
 Usage:
     cd frontend/backend
-    venv\Scripts\activate
+    venv\Scripts\activate.bat
     python clear_fake_data.py
 
 After running this, populate with real data:

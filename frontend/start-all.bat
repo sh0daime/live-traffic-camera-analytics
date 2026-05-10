@@ -1,0 +1,244 @@
+@echo off
+setlocal EnableDelayedExpansion
+
+set SCRIPT_DIR=%~dp0
+set PROJECT_ROOT=%SCRIPT_DIR%..
+set BACKEND_DIR=%SCRIPT_DIR%backend
+
+:menu
+cls
+echo ============================================
+echo   Traffic Analytics - Launch Menu
+echo ============================================
+echo.
+echo   [1] Dev Mode
+echo       - Postgres port-forward (localhost:15432)
+echo       - FastAPI Backend (http://127.0.0.1:8000)
+echo       - React Frontend (http://localhost:3000)
+echo.
+echo   [2] Poller Mode
+echo       - OpenFaaS port-forward (localhost:8080)
+echo       - Camera Poller (real traffic data)
+echo.
+echo   [3] Full Stack
+echo       - Dev Mode + Poller Mode (everything)
+echo.
+echo   [4] Monitoring
+echo       - Deploy Prometheus + Grafana
+echo       - Port-forward Grafana (http://localhost:3001)
+echo.
+echo   [5] Stop All
+echo       - Kill all terminals and background processes
+echo.
+echo   [6] Run Prediction
+echo       - Trigger Spark prediction job once
+echo.
+echo   [7] Schedule
+echo       - Enable / disable hourly prediction CronJob
+echo.
+echo   [S] System Status
+echo       - YOLO pods, HPA, DB stats
+echo.
+echo   [Q] Quit
+echo.
+echo ============================================
+set /p CHOICE="Choose (1-7, S, Q): "
+
+if /i "%CHOICE%"=="1" goto dev_mode
+if /i "%CHOICE%"=="2" goto poller_mode
+if /i "%CHOICE%"=="3" goto full_stack
+if /i "%CHOICE%"=="4" goto monitoring
+if /i "%CHOICE%"=="5" goto stop_all
+if /i "%CHOICE%"=="6" goto run_prediction
+if /i "%CHOICE%"=="7" goto schedule
+if /i "%CHOICE%"=="S" goto system_status
+if /i "%CHOICE%"=="Q" goto quit
+
+echo.
+echo [ERROR] Invalid choice. Please enter 1-7, S, or Q.
+timeout /t 2 /nobreak >nul
+goto menu
+
+:dev_mode
+echo.
+echo [Launch] Starting Dev Mode...
+start "Dev Mode" cmd /k "cd /d %~dp0 && start-dev.bat"
+echo [OK] Dev Mode launched in new window.
+echo.
+echo   Frontend : http://localhost:3000
+echo   Backend  : http://127.0.0.1:8000
+echo   Postgres : localhost:15432
+echo.
+pause
+goto menu
+
+:poller_mode
+echo.
+echo [Launch] Starting Poller Mode...
+start "Poller Mode" cmd /k "cd /d %~dp0 && start-poller.bat"
+echo [OK] Poller Mode launched in new window.
+echo.
+echo   OpenFaaS : http://localhost:8080
+echo   Note     : The poller terminal will ask to clear fake data.
+echo.
+pause
+goto menu
+
+:full_stack
+echo.
+echo [Launch] Starting Full Stack (Dev + Poller)...
+start "Dev Mode" cmd /k "cd /d %~dp0 && start-dev.bat"
+timeout /t 2 /nobreak >nul
+start "Poller Mode" cmd /k "cd /d %~dp0 && start-poller.bat"
+echo [OK] Both Dev Mode and Poller Mode launched.
+echo.
+echo   Frontend : http://localhost:3000
+echo   Backend  : http://127.0.0.1:8000
+echo   Postgres : localhost:15432
+echo   OpenFaaS : http://localhost:8080
+echo.
+pause
+goto menu
+
+:monitoring
+echo.
+echo [Check] Looking for Grafana...
+kubectl get svc grafana -n monitoring >nul 2>&1
+if %ERRORLEVEL% EQU 0 (
+    echo [OK] Grafana already deployed.
+    goto grafana_portforward
+)
+
+echo [INFO] Monitoring not deployed yet.
+set /p DEPLOY="Deploy Prometheus + Grafana now? (y/N): "
+if /i not "%DEPLOY%"=="y" goto menu
+
+echo.
+echo [Deploy] Applying monitoring manifests...
+cd /d %PROJECT_ROOT%
+kubectl apply -f monitoring/
+if %ERRORLEVEL% NEQ 0 (
+    echo [ERROR] Failed to deploy monitoring.
+    pause
+    goto menu
+)
+echo [OK] Monitoring deployed. Waiting for pods to start...
+timeout /t 5 /nobreak >nul
+
+:grafana_portforward
+start "Grafana" cmd /k "echo [Grafana] Port-forwarding... && kubectl port-forward -n monitoring svc/grafana 3001:3000"
+echo.
+echo [OK] Grafana port-forward launched.
+echo   Grafana : http://localhost:3001
+echo   Default login: admin / prom-operator
+echo.
+pause
+goto menu
+
+:run_prediction
+echo.
+echo [Check] Looking for Spark prediction CronJob...
+kubectl get cronjob traffic-prediction >nul 2>&1
+if %ERRORLEVEL% NEQ 0 (
+    echo [INFO] CronJob not found. Deploying first...
+    cd /d %PROJECT_ROOT%
+    kubectl apply -f deploy/spark-prediction-cronjob.yaml
+    if %ERRORLEVEL% NEQ 0 (
+        echo [ERROR] Failed to deploy prediction CronJob.
+        pause
+        goto menu
+    )
+    echo [OK] CronJob deployed.
+    timeout /t 2 /nobreak >nul
+)
+
+echo [Launch] Triggering one-time prediction job...
+kubectl create job manual-prediction --from=cronjob/traffic-prediction >nul 2>&1
+if %ERRORLEVEL% EQU 0 (
+    echo [OK] Job started.
+    echo   Check status: kubectl get jobs
+echo   Check logs  : kubectl logs job/manual-prediction
+) else (
+    echo [WARN] Job may already exist. Try deleting it first:
+    echo     kubectl delete job manual-prediction
+)
+pause
+goto menu
+
+:schedule
+echo.
+kubectl get cronjob traffic-prediction >nul 2>&1
+if %ERRORLEVEL% EQU 0 (
+    echo [Status] Prediction CronJob is ACTIVE.
+    echo.
+    kubectl get cronjob traffic-prediction
+    echo.
+    set /p DISABLE="Disable hourly prediction? (y/N): "
+    if /i "%DISABLE%"=="y" (
+        kubectl delete cronjob traffic-prediction
+        echo [OK] CronJob deleted.
+    )
+) else (
+    echo [Status] Prediction CronJob is NOT deployed.
+    set /p ENABLE="Enable hourly prediction? (y/N): "
+    if /i "%ENABLE%"=="y" (
+        cd /d %PROJECT_ROOT%
+        kubectl apply -f deploy/spark-prediction-cronjob.yaml
+        echo [OK] CronJob enabled. Runs every hour.
+    )
+)
+pause
+goto menu
+
+:system_status
+echo.
+echo ============================================
+echo   System Status
+echo ============================================
+echo.
+
+echo [YOLO Serving]
+kubectl get deployment yolo-deployment -o custom-columns="REPLICAS:.spec.replicas,AVAILABLE:.status.availableReplicas" --no-headers 2>nul
+if %ERRORLEVEL% NEQ 0 echo   Not deployed. Run: kubectl apply -f deploy/yolo.yaml
+
+echo.
+echo [HPA Autoscaler]
+kubectl get hpa yolo-hpa --no-headers 2>nul
+if %ERRORLEVEL% NEQ 0 echo   Not deployed. Run: kubectl apply -f deploy/yolo-hpa.yaml
+
+echo.
+echo [OpenFaaS Gateway]
+kubectl get pods -n openfaas -l app=gateway -o custom-columns="STATUS:.status.phase" --no-headers 2>nul
+if %ERRORLEVEL% NEQ 0 echo   Not found
+
+echo.
+echo [Postgres]
+kubectl get pods -l app=postgres -o custom-columns="STATUS:.status.phase" --no-headers 2>nul
+if %ERRORLEVEL% NEQ 0 echo   Not found
+
+echo.
+echo [Prediction CronJob]
+kubectl get cronjob traffic-prediction --no-headers 2>nul
+if %ERRORLEVEL% NEQ 0 echo   Not deployed
+
+echo.
+echo [Recent Observations]
+cd /d %BACKEND_DIR%
+venv\Scripts\python -c "import psycopg2; conn=psycopg2.connect(host='localhost',port=15432,dbname='traffic_monitoring',user='traffic_user',password='traffic_password'); cur=conn.cursor(); cur.execute('SELECT COUNT(*), MAX(captured_at) FROM traffic_observations'); r=cur.fetchone(); print(f'  Total: {r[0]:,} rows'); print(f'  Latest: {r[1]}'); cur.close(); conn.close()" 2>nul
+if %ERRORLEVEL% NEQ 0 echo   DB not reachable (is Postgres port-forward running?)
+
+echo.
+pause
+goto menu
+
+:stop_all
+echo.
+cd /d %~dp0
+stop-all.bat
+goto menu
+
+:quit
+echo.
+echo Goodbye!
+timeout /t 1 /nobreak >nul
+exit /b 0
