@@ -1,0 +1,64 @@
+@echo off
+echo ============================================
+echo   Stopping all Traffic Analytics services
+echo ============================================
+echo.
+
+REM --- Close terminals by window title ---
+echo [1/5] Closing Postgres port-forward...
+taskkill /FI "WINDOWTITLE eq [1] Postgres Port-forward*" /F /T >nul 2>&1
+if %ERRORLEVEL% EQU 0 (
+    echo   [OK] Postgres port-forward stopped.
+) else (
+    echo   [INFO] Postgres port-forward not found (already closed?)
+)
+
+echo [2/5] Closing Backend (FastAPI)...
+taskkill /FI "WINDOWTITLE eq [2] Backend (FastAPI)*" /F /T >nul 2>&1
+if %ERRORLEVEL% EQU 0 (
+    echo   [OK] Backend stopped.
+) else (
+    echo   [INFO] Backend not found (already closed?)
+)
+
+echo [3/5] Closing Frontend (Vite)...
+taskkill /FI "WINDOWTITLE eq [3] Frontend (Vite)*" /F /T >nul 2>&1
+if %ERRORLEVEL% EQU 0 (
+    echo   [OK] Frontend stopped.
+) else (
+    echo   [INFO] Frontend not found (already closed?)
+)
+
+echo [4/5] Closing OpenFaaS port-forward...
+taskkill /FI "WINDOWTITLE eq [0] OpenFaaS Port-forward*" /F /T >nul 2>&1
+if %ERRORLEVEL% EQU 0 (
+    echo   [OK] OpenFaaS port-forward stopped.
+) else (
+    echo   [INFO] OpenFaaS port-forward not found (already closed?)
+)
+
+REM --- Stop camera poller (runs in main terminal, not a separate window) ---
+echo [5/5] Stopping camera poller...
+powershell -Command "Get-CimInstance Win32_Process -Filter \"name='python.exe'\" | Where-Object {$_.CommandLine -like '*camera_poller*'} | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; if ($?) { Write-Host \"   [OK] Camera poller stopped (PID $($_.ProcessId))\" } }"
+if %ERRORLEVEL% NEQ 0 (
+    echo   [INFO] Camera poller not found (already closed?)
+)
+
+echo.
+echo ============================================
+echo   All services stopped!
+echo ============================================
+echo.
+set /p STOP_MINIKUBE="Stop minikube too? (y/N): "
+if /i "%STOP_MINIKUBE%"=="y" (
+    echo.
+    echo [Stop] Stopping minikube...
+    minikube stop
+    if %ERRORLEVEL% EQU 0 (
+        echo [OK] minikube stopped.
+    ) else (
+        echo [WARN] Failed to stop minikube.
+    )
+)
+echo.
+pause

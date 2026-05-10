@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import Dashboard from './components/Dashboard';
 import RegionChart from './components/RegionChart';
+import RawData from './components/RawData';
 import TrafficMap from './components/TrafficMap';
 import {
-  LayoutDashboard, TrendingUp, Map, ChevronRight,
+  LayoutDashboard, TrendingUp, Map, Database, ChevronRight,
   Activity, Wifi, Bell, Settings, Menu, X
 } from 'lucide-react';
 
@@ -11,6 +12,7 @@ const NAV = [
   { id: 'overview', label: 'Overview',  icon: LayoutDashboard },
   { id: 'trends',   label: 'Trends',    icon: TrendingUp       },
   { id: 'map',      label: 'Map',       icon: Map              },
+  { id: 'raw',      label: 'Raw Data',  icon: Database         },
 ];
 
 export default function App() {
@@ -150,6 +152,7 @@ export default function App() {
           {tab === 'overview' && <Dashboard />}
           {tab === 'trends'   && <RegionChart />}
           {tab === 'map'      && <TrafficMap />}
+          {tab === 'raw'      && <RawData />}
         </main>
       </div>
     </div>

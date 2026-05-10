@@ -25,4 +25,7 @@ export const fetchTrends = (region, hours = 24) =>
 export const fetchCameraDetail = (cameraId) =>
   api.get(`/camera/${cameraId}`).then(r => r.data);
 
+export const fetchRawData = (cameraId, limit = 50, offset = 0) =>
+  api.get('/raw-data', { params: { camera_id: cameraId, limit, offset } }).then(r => r.data);
+
 export default api;

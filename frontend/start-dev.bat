@@ -115,6 +115,12 @@ timeout /t 2 /nobreak >nul
 
 start "[3] Frontend (Vite)" cmd /k "cd /d %DASHBOARD_DIR% && echo [Frontend] Starting Vite... && npm run dev"
 
+timeout /t 3 /nobreak >nul
+
+echo.
+echo [Data Check] Checking database status...
+cd /d %BACKEND_DIR%
+venv\Scripts\python check_data_quick.py 2>nul
 echo.
 echo ============================================
 echo   All 3 terminals launched successfully!

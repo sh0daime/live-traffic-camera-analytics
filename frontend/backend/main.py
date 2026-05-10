@@ -81,7 +81,90 @@ class CameraDetailItem(BaseModel):
     truck_count: int
 
 
+class RawDataItem(BaseModel):
+    id: int
+    camera_id: str
+    camera_name: Optional[str]
+    region: Optional[str]
+    image_url: Optional[str]
+    captured_at: Optional[str]
+    processed_at: Optional[str]
+    total_vehicle_count: int
+    car_count: int
+    motorcycle_count: int
+    bus_count: int
+    truck_count: int
+    model_latency_ms: Optional[float]
+    function_latency_ms: Optional[float]
+    db_latency_ms: Optional[float]
+    confidence_threshold: Optional[float]
+    raw_detection_count: Optional[int]
+    created_at: Optional[str]
+
+
 # ===== API Endpoints =====
+
+@app.get("/api/raw-data", response_model=List[RawDataItem])
+def api_raw_data(
+    camera_id: Optional[str] = None,
+    limit: int = 50,
+    offset: int = 0,
+):
+    """返回原始觀測資料，支持分頁和按 camera_id 過濾"""
+    conn = get_db_conn()
+    cur = conn.cursor()
+
+    sql = """
+        SELECT id, camera_id, camera_name, region, image_url,
+               captured_at, processed_at,
+               total_vehicle_count, car_count, motorcycle_count,
+               bus_count, truck_count,
+               model_latency_ms, function_latency_ms, db_latency_ms,
+               confidence_threshold, raw_detection_count, created_at
+        FROM traffic_observations
+        WHERE 1=1
+    """
+    params = []
+
+    if camera_id:
+        sql += " AND camera_id = %s"
+        params.append(camera_id)
+
+    sql += " ORDER BY captured_at DESC LIMIT %s OFFSET %s"
+    params.extend([limit, offset])
+
+    cur.execute(sql, params)
+    rows = cur.fetchall()
+    cur.close()
+    conn.close()
+
+    def _fmt(dt):
+        return dt.isoformat() if dt else None
+
+    return [
+        {
+            "id": r[0],
+            "camera_id": r[1],
+            "camera_name": r[2],
+            "region": r[3],
+            "image_url": r[4],
+            "captured_at": _fmt(r[5]),
+            "processed_at": _fmt(r[6]),
+            "total_vehicle_count": r[7],
+            "car_count": r[8],
+            "motorcycle_count": r[9],
+            "bus_count": r[10],
+            "truck_count": r[11],
+            "model_latency_ms": r[12],
+            "function_latency_ms": r[13],
+            "db_latency_ms": r[14],
+            "confidence_threshold": r[15],
+            "raw_detection_count": r[16],
+            "created_at": _fmt(r[17]),
+        }
+        for r in rows
+    ]
+
 
 @app.get("/api/health")
 def health():
