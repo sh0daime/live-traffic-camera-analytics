@@ -109,21 +109,24 @@ if %ERRORLEVEL% EQU 0 (
     goto grafana_portforward
 )
 
-echo [INFO] Monitoring not deployed yet.
-set /p DEPLOY="Deploy Prometheus + Grafana now? (y/N): "
-if /i not "%DEPLOY%"=="y" goto menu
-
+echo [INFO] Grafana not found in namespace 'monitoring'.
 echo.
-echo [Deploy] Applying monitoring manifests...
-cd /d %PROJECT_ROOT%
-kubectl apply -f monitoring/
-if %ERRORLEVEL% NEQ 0 (
-    echo [ERROR] Failed to deploy monitoring.
-    pause
-    goto menu
-)
-echo [OK] Monitoring deployed. Waiting for pods to start...
-timeout /t 5 /nobreak >nul
+echo   The monitoring stack (Prometheus + Grafana) is deployed via Helm.
+echo.
+echo   To deploy it, run these commands:
+echo     helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+echo     helm repo update
+echo     kubectl create namespace monitoring
+echo     helm upgrade --install traffic-monitoring prometheus-community/kube-prometheus-stack ^
+echo       --namespace monitoring -f monitoring/prometheus-values.yaml
+echo.
+echo   Then apply custom monitors:
+echo     kubectl apply -f monitoring/
+echo.
+echo   After that, return here and choose [4] again to port-forward.
+echo.
+pause
+goto menu
 
 :grafana_portforward
 start "Grafana" cmd /k "echo [Grafana] Port-forwarding... && kubectl port-forward -n monitoring svc/grafana 3001:3000"

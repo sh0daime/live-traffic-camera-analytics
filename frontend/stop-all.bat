@@ -44,6 +44,22 @@ if %ERRORLEVEL% NEQ 0 (
     echo   [INFO] Camera poller not found (already closed?)
 )
 
+echo [6/7] Closing Dev Mode launcher...
+taskkill /FI "WINDOWTITLE eq Dev Mode*" /F /T >nul 2>&1
+if %ERRORLEVEL% EQU 0 (
+    echo   [OK] Dev Mode launcher stopped.
+) else (
+    echo   [INFO] Dev Mode launcher not found.
+)
+
+echo [7/7] Closing Poller Mode launcher...
+taskkill /FI "WINDOWTITLE eq Poller Mode*" /F /T >nul 2>&1
+if %ERRORLEVEL% EQU 0 (
+    echo   [OK] Poller Mode launcher stopped.
+) else (
+    echo   [INFO] Poller Mode launcher not found.
+)
+
 echo.
 echo ============================================
 echo   All services stopped!

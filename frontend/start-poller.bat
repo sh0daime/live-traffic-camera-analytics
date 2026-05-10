@@ -102,15 +102,15 @@ if /i "%CLEAR%"=="y" (
     echo.
 )
 
-REM --- Ensure requests library is available ---
+REM --- Ensure requests library is available (use venv python) ---
 cd /d %PROJECT_ROOT%
-python -c "import requests" >nul 2>&1
+%BACKEND_DIR%\venv\Scripts\python -c "import requests" >nul 2>&1
 if %ERRORLEVEL% NEQ 0 (
-    echo [Installing] Python 'requests' library...
-    pip install -r ingestion\requirements.txt
+    echo [Installing] Python 'requests' library into venv...
+    %BACKEND_DIR%\venv\Scripts\python -m pip install -r ingestion\requirements.txt
     if %ERRORLEVEL% NEQ 0 (
         echo [ERROR] Failed to install requests. Please run:
-        echo     pip install requests==2.33.1
+        echo     %BACKEND_DIR%\venv\Scripts\python -m pip install requests==2.33.1
         pause
         exit /b 1
     )
@@ -126,7 +126,7 @@ echo   Target : %FUNCTION_URL%
 echo   Press Ctrl+C to stop
 echo.
 
-python ingestion\camera_poller.py --camera-config ingestion\cameras.example.json --function-url %FUNCTION_URL% --interval-sec 30
+%BACKEND_DIR%\venv\Scripts\python ingestion\camera_poller.py --camera-config ingestion\cameras.example.json --function-url %FUNCTION_URL% --interval-sec 30
 
 echo.
 echo [Done] Camera poller stopped.
