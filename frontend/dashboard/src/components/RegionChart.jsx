@@ -30,29 +30,66 @@ export default function RegionChart() {
           {
             label: 'Total Vehicles',
             data: values,
-            borderColor: 'rgb(59, 130, 246)',
-            backgroundColor: 'rgba(59, 130, 246, 0.1)',
+            borderColor: '#f97316',
+            backgroundColor: 'rgba(249, 115, 22, 0.1)',
             fill: true,
-            tension: 0.3,
+            tension: 0.4,
+            pointBackgroundColor: '#f97316',
+            pointBorderColor: '#f97316',
+            pointRadius: 4,
+            pointHoverRadius: 6,
           },
         ],
       });
     }).catch(console.error);
   }, []);
 
-  if (!data) return <p className="text-gray-500">Loading...</p>;
+  if (!data) return <div className="text-gray-400">Loading...</div>;
 
   return (
     <div className="space-y-4">
-      <h1 className="text-2xl font-bold">24-Hour Trend</h1>
-      <div className="bg-white rounded-xl shadow p-4">
+      <div className="bg-white border border-gray-200 rounded-xl p-6">
+        <h3 className="text-sm font-semibold text-gray-900 mb-4">24-Hour Traffic Trend</h3>
         <Line
           data={data}
           options={{
             responsive: true,
-            plugins: { legend: { position: 'top' } },
-            scales: { y: { beginAtZero: true } },
+            maintainAspectRatio: false,
+            plugins: {
+              legend: {
+                display: false,
+              },
+              tooltip: {
+                backgroundColor: '#ffffff',
+                titleColor: '#111827',
+                bodyColor: '#374151',
+                borderColor: '#e5e7eb',
+                borderWidth: 1,
+                padding: 12,
+                displayColors: false,
+              },
+            },
+            scales: {
+              x: {
+                grid: {
+                  color: '#f3f4f6',
+                },
+                ticks: {
+                  color: '#9ca3af',
+                },
+              },
+              y: {
+                beginAtZero: true,
+                grid: {
+                  color: '#f3f4f6',
+                },
+                ticks: {
+                  color: '#9ca3af',
+                },
+              },
+            },
           }}
+          height={400}
         />
       </div>
     </div>

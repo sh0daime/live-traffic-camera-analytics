@@ -9,6 +9,41 @@ echo   Traffic Analytics Dashboard - Dev Launch
 echo ============================================
 echo.
 
+REM --- Check Docker is running ---
+echo [Check] Verifying Docker...
+docker info >nul 2>&1
+if %ERRORLEVEL% NEQ 0 (
+    echo [ERROR] Docker is not running.
+    echo.
+    echo   Please start Docker Desktop first:
+    echo     1. Open "Docker Desktop" from your Start Menu
+    echo     2. Wait until you see "Engine running" in the Docker window
+    echo     3. Then run this script again
+    echo.
+    pause
+    exit /b 1
+)
+echo [OK] Docker is running.
+echo.
+
+REM --- Check / Start minikube ---
+echo [Check] Verifying minikube status...
+minikube status | findstr "Running" >nul 2>&1
+if %ERRORLEVEL% NEQ 0 (
+    echo [Check] minikube is not running. Starting now...
+    echo          This may take 30-60 seconds on first boot.
+    minikube start
+    if %ERRORLEVEL% NEQ 0 (
+        echo [ERROR] Failed to start minikube.
+        pause
+        exit /b 1
+    )
+    echo [OK] minikube started.
+) else (
+    echo [OK] minikube is already running.
+)
+echo.
+
 set SCRIPT_DIR=%~dp0
 set PROJECT_ROOT=%SCRIPT_DIR%..
 set BACKEND_DIR=%SCRIPT_DIR%backend
@@ -91,6 +126,7 @@ echo   Frontend : http://localhost:3000
 echo.
 echo   If the Dashboard appears empty, seed some data:
 echo     cd frontend/backend
+
 echo     python seed_fake_data.py
 echo.
 pause

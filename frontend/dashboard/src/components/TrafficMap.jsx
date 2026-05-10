@@ -15,10 +15,10 @@ let DefaultIcon = L.icon({
 L.Marker.prototype.options.icon = DefaultIcon;
 
 function getColor(count) {
-  if (count == null) return 'gray';
-  if (count <= 10) return 'green';
-  if (count <= 30) return 'orange';
-  return 'red';
+  if (count == null) return '#6b7280';
+  if (count <= 10) return '#10b981';
+  if (count <= 30) return '#f59e0b';
+  return '#ef4444';
 }
 
 export default function TrafficMap() {
@@ -30,8 +30,7 @@ export default function TrafficMap() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-2xl font-bold">Camera Map</h1>
-      <div className="h-[600px] rounded-xl overflow-hidden shadow">
+      <div className="h-[600px] rounded-xl overflow-hidden border border-gray-200">
         <MapContainer
           center={[22.3193, 114.1694]}
           zoom={11}
@@ -48,11 +47,11 @@ export default function TrafficMap() {
               position={[cam.lat, cam.lng]}
             >
               <Popup>
-                <div className="space-y-1">
-                  <p className="font-bold">{cam.camera_id}</p>
-                  <p className="text-sm text-gray-600">{cam.description}</p>
-                  <p className="text-sm">Region: {cam.region}</p>
-                  <p className="text-sm font-semibold" style={{ color: getColor(cam.latest_count) }}>
+                <div className="space-y-1 text-sm">
+                  <p className="font-bold text-gray-900">{cam.camera_id}</p>
+                  <p className="text-gray-600">{cam.description}</p>
+                  <p className="text-gray-600">Region: {cam.region}</p>
+                  <p className="font-semibold" style={{ color: getColor(cam.latest_count) }}>
                     Latest: {cam.latest_count ?? 'No data'} vehicles
                   </p>
                   <p className="text-xs text-gray-400">
@@ -63,6 +62,21 @@ export default function TrafficMap() {
             </Marker>
           ))}
         </MapContainer>
+      </div>
+
+      <div className="flex items-center space-x-6 text-sm text-gray-500">
+        <div className="flex items-center space-x-2">
+          <div className="w-3 h-3 rounded-full bg-emerald-500"></div>
+          <span>Low (&le;10)</span>
+        </div>
+        <div className="flex items-center space-x-2">
+          <div className="w-3 h-3 rounded-full bg-amber-500"></div>
+          <span>Medium (11-30)</span>
+        </div>
+        <div className="flex items-center space-x-2">
+          <div className="w-3 h-3 rounded-full bg-red-500"></div>
+          <span>High (&gt;30)</span>
+        </div>
       </div>
     </div>
   );
