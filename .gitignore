@@ -16,3 +16,12 @@ openfaas/.secrets/
 ingestion/cameras.generated.json
 ingestion/cameras.*.json
 !ingestion/cameras.example.json
+
+# Frontend build output
+frontend/dashboard/dist/
+
+# IDE
+.vscode/
+
+# md
+*.md
