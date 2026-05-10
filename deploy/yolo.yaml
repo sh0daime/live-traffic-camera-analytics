@@ -6,6 +6,7 @@ spec:
   selector:
     matchLabels:
       app: yolo-serving
+  # Default without HPA: three pods for availability. With deploy/yolo-hpa.yaml applied, the HPA owns desired replicas between min/max.
   replicas: 3
   template:
     metadata:
@@ -17,6 +18,13 @@ spec:
         image: imwilsonwu/comp4651s26g3-yolo-serving
         ports:
         - containerPort: 8501
+        resources:
+          requests:
+            cpu: "500m"
+            memory: "1Gi"
+          limits:
+            cpu: "2"
+            memory: "4Gi"
 ---
 apiVersion: v1
 kind: Service

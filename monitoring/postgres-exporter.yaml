@@ -1,0 +1,84 @@
+# Postgres Prometheus exporter for COMP4651 traffic_monitoring database.
+# Apply AFTER deploy/postgres.yaml so Service traffic-postgres exists.
+#
+# WARNING (course / local demo only): this manifest duplicates DB credentials in a
+# Secret suitable for postgres_exporter's DATA_SOURCE_NAME. Acceptable only for local or
+# class demos—replace with stronger secret management (sealed secrets, External Secrets,
+# IAM/database auth, etc.) before production or shared clusters.
+#
+# Credentials mirror deploy/postgres.yaml (traffic-postgres-secret) and spark CronJob args.
+
+apiVersion: v1
+kind: Secret
+metadata:
+  name: traffic-postgres-exporter-dsn
+  labels:
+    app: traffic-postgres-exporter
+type: Opaque
+stringData:
+  DATA_SOURCE_NAME: postgresql://traffic_user:traffic_password@traffic-postgres.default.svc.cluster.local:5432/traffic_monitoring?sslmode=disable
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: traffic-postgres-exporter
+  labels:
+    app: traffic-postgres-exporter
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: traffic-postgres-exporter
+  template:
+    metadata:
+      labels:
+        app: traffic-postgres-exporter
+    spec:
+      containers:
+        - name: postgres-exporter
+          # Tag must exist on the registry (v0.14.2 is not published—use v0.14.0 or newer published tag).
+          image: quay.io/prometheuscommunity/postgres-exporter:v0.14.0
+          args:
+            - "--web.listen-address=:9187"
+          ports:
+            - name: metrics
+              containerPort: 9187
+          env:
+            - name: DATA_SOURCE_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: traffic-postgres-exporter-dsn
+                  key: DATA_SOURCE_NAME
+          readinessProbe:
+            httpGet:
+              path: /metrics
+              port: metrics
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /metrics
+              port: metrics
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: traffic-postgres-exporter
+  labels:
+    app: traffic-postgres-exporter
+spec:
+  selector:
+    app: traffic-postgres-exporter
+  ports:
+    - name: metrics
+      port: 9187
+      targetPort: metrics

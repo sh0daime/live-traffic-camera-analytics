@@ -1,0 +1,24 @@
+# OpenFaaS CE exposes Prometheus metrics on a separate listener on port 8082
+# (see gateway main.go: runMetricsServer). Port 8080 returns 404 for /metrics.
+# The gateway Service only publishes 8080, so we scrape pods directly via PodMonitor
+# on the named container port "gw-metrics" (faas-netes chart).
+
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: openfaas-gateway
+  namespace: monitoring
+  labels:
+    release: traffic-monitoring
+spec:
+  namespaceSelector:
+    matchNames:
+      - openfaas
+  selector:
+    matchLabels:
+      app: gateway
+  podMetricsEndpoints:
+    - port: gw-metrics
+      interval: 30s
+      path: /metrics
+      scrapeTimeout: 15s
