@@ -1,0 +1,55 @@
+# Permanently deletes snapshot OBJECTS from MinIO (not the bucket, not Postgres rows).
+# Targets only prefix traffic-snapshots/snapshots/ used by image-pipeline.
+# Demo/local use — verify retention before applying to shared environments.
+
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: traffic-minio-cleanup
+  namespace: default
+  labels:
+    app: traffic-minio-cleanup
+spec:
+  schedule: "0 */6 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    metadata:
+      labels:
+        app: traffic-minio-cleanup
+    spec:
+      # If MinIO is down or credentials are wrong, mc alias loops forever — cap wall time.
+      activeDeadlineSeconds: 600
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            app: traffic-minio-cleanup
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: mc
+              image: minio/mc:latest
+              envFrom:
+                - secretRef:
+                    name: traffic-minio-secret
+              env:
+                - name: SNAPSHOT_RETENTION
+                  value: "48h"
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  set -eu
+                  endpoint="http://traffic-minio.default.svc.cluster.local:9000"
+                  bucket="traffic-snapshots"
+                  prefix="snapshots"
+                  retention="${SNAPSHOT_RETENTION:-48h}"
+                  echo "Waiting for MinIO at ${endpoint}..."
+                  until mc alias set cleanup "${endpoint}" "${MINIO_ROOT_USER}" "${MINIO_ROOT_PASSWORD}"; do
+                    sleep 3
+                  done
+                  echo "Cleaning objects older than ${retention} from cleanup/${bucket}/${prefix}/"
+                  mc rm --recursive --force --older-than "${retention}" "cleanup/${bucket}/${prefix}/"
+                  echo "MinIO snapshot cleanup finished."

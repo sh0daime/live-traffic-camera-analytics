@@ -134,6 +134,9 @@ def process_camera(
         total_vehicle_count: Any | None = None,
         db_inserted: Any | None = None,
         request_latency_ms: float | None = None,
+        snapshot_stored: Any | None = None,
+        snapshot_object_key: Any | None = None,
+        snapshot_url: Any | None = None,
     ) -> dict[str, Any]:
         return {
             "camera_id": cam_id,
@@ -144,6 +147,9 @@ def process_camera(
             "total_vehicle_count": total_vehicle_count,
             "db_inserted": db_inserted,
             "request_latency_ms": request_latency_ms,
+            "snapshot_stored": snapshot_stored,
+            "snapshot_object_key": snapshot_object_key,
+            "snapshot_url": snapshot_url,
             "total_latency_ms": (time.perf_counter() - t_total0) * 1000.0,
         }
 
@@ -207,6 +213,9 @@ def process_camera(
 
         total = resp_json.get("total_vehicle_count")
         db_ins = resp_json.get("db_inserted")
+        snap_ok = resp_json.get("snapshot_stored")
+        snap_key = resp_json.get("snapshot_object_key")
+        snap_url = resp_json.get("snapshot_url")
         return finish(
             True,
             fetch_bytes=fetch_bytes,
@@ -214,6 +223,9 @@ def process_camera(
             total_vehicle_count=total,
             db_inserted=db_ins,
             request_latency_ms=req_ms,
+            snapshot_stored=snap_ok,
+            snapshot_object_key=snap_key,
+            snapshot_url=snap_url,
         )
     except Exception as e:
         return finish(False, error=f"unexpected exception: {e}")
@@ -232,10 +244,12 @@ def _log_round_result(round_no: int, r: dict[str, Any], dry_run: bool) -> None:
         else:
             req = r.get("request_latency_ms")
             req_s = f"{req:.1f}" if req is not None else "n/a"
+            ss = r.get("snapshot_stored")
+            snap_log = "snapshot=true" if ss is True else "snapshot=false"
             _log(
                 f"{pref} | OK | status={r.get('function_status_code')} | "
                 f"total_vehicle_count={r.get('total_vehicle_count')} | "
-                f"db_inserted={r.get('db_inserted')} | "
+                f"db_inserted={r.get('db_inserted')} | {snap_log} | "
                 f"request_latency_ms={req_s} | total_latency_ms={ms:.1f}"
             )
     else:
@@ -394,6 +408,9 @@ def main(argv: list[str] | None = None) -> int:
                         "total_vehicle_count": None,
                         "db_inserted": None,
                         "request_latency_ms": None,
+                        "snapshot_stored": None,
+                        "snapshot_object_key": None,
+                        "snapshot_url": None,
                         "total_latency_ms": 0.0,
                     }
                 results.append(r)
