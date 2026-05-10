@@ -1,73 +1,157 @@
 import { useState } from 'react';
 import Dashboard from './components/Dashboard';
-import TrafficMap from './components/TrafficMap';
 import RegionChart from './components/RegionChart';
-import { LayoutDashboard, Map, TrendingUp } from 'lucide-react';
+import TrafficMap from './components/TrafficMap';
+import {
+  LayoutDashboard, TrendingUp, Map, ChevronRight,
+  Activity, Wifi, Bell, Settings, Menu, X
+} from 'lucide-react';
 
-function NavItem({ active, onClick, icon: Icon, label }) {
-  return (
-    <button
-      onClick={onClick}
-      className={`w-full flex items-center space-x-3 px-4 py-2.5 rounded-lg transition text-sm ${
-        active
-          ? 'bg-orange-50 text-orange-600 font-medium'
-          : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'
-      }`}
-    >
-      <Icon size={18} />
-      <span>{label}</span>
-    </button>
-  );
-}
-
-function NavGroup({ title }) {
-  return (
-    <p className="px-4 mt-6 mb-2 text-xs font-semibold text-gray-400 uppercase tracking-wider">
-      {title}
-    </p>
-  );
-}
+const NAV = [
+  { id: 'overview', label: 'Overview',  icon: LayoutDashboard },
+  { id: 'trends',   label: 'Trends',    icon: TrendingUp       },
+  { id: 'map',      label: 'Map',       icon: Map              },
+];
 
 export default function App() {
-  const [tab, setTab] = useState('dashboard');
+  const [tab, setTab]       = useState('overview');
+  const [open, setOpen]     = useState(false);
 
   return (
-    <div className="min-h-screen bg-white flex">
-      {/* Sidebar */}
-      <aside className="w-64 bg-white border-r border-gray-200 flex flex-col">
-        <div className="p-4 border-b border-gray-200">
-          <div className="flex items-center space-x-2">
-            <div className="w-8 h-8 bg-orange-500 rounded-md flex items-center justify-center">
-              <span className="text-white font-bold text-sm">T</span>
-            </div>
-            <span className="font-semibold text-gray-900">Traffic Analytics</span>
+    <div className="flex h-screen bg-[#f6f7f9] overflow-hidden">
+      {/* ── Sidebar ─────────────────────────────────────────── */}
+      <aside
+        className={[
+          'flex flex-col shrink-0 bg-white border-r border-[#e8eaed]',
+          'transition-all duration-300 ease-out',
+          open ? 'w-56' : 'w-56',
+          'max-lg:fixed max-lg:inset-y-0 max-lg:z-40',
+          open ? 'max-lg:translate-x-0' : 'max-lg:-translate-x-full',
+        ].join(' ')}
+      >
+        {/* Logo */}
+        <div className="flex items-center gap-2.5 px-5 h-14 border-b border-[#e8eaed]">
+          <div className="w-7 h-7 rounded-md bg-[#f97316] flex items-center justify-center shadow-sm">
+            <Activity size={15} className="text-white" strokeWidth={2.5} />
           </div>
+          <span className="text-[13px] font-semibold text-[#1a1a2e] tracking-tight">
+            TrafficOps
+          </span>
+          <button
+            onClick={() => setOpen(false)}
+            className="ml-auto lg:hidden text-[#6b7280] hover:text-[#1a1a2e]"
+          >
+            <X size={16} />
+          </button>
         </div>
 
-        <nav className="flex-1 p-3">
-          <NavGroup title="Analytics" />
-          <NavItem active={tab === 'dashboard'} onClick={() => setTab('dashboard')} icon={LayoutDashboard} label="Overview" />
-          <NavItem active={tab === 'chart'} onClick={() => setTab('chart')} icon={TrendingUp} label="Trends" />
-          <NavItem active={tab === 'map'} onClick={() => setTab('map')} icon={Map} label="Map" />
+        {/* Nav section label */}
+        <div className="px-4 pt-5 pb-1">
+          <p className="text-[10px] font-semibold uppercase tracking-widest text-[#9ca3af]">
+            Analytics
+          </p>
+        </div>
+
+        {/* Nav items */}
+        <nav className="flex-1 px-2 space-y-0.5">
+          {NAV.map(({ id, label, icon: Icon }) => {
+            const active = tab === id;
+            return (
+              <button
+                key={id}
+                onClick={() => { setTab(id); setOpen(false); }}
+                className={[
+                  'group w-full flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] font-medium',
+                  'transition-all duration-150',
+                  active
+                    ? 'bg-[#fff5ed] text-[#f97316]'
+                    : 'text-[#4b5563] hover:bg-[#f9fafb] hover:text-[#1a1a2e]',
+                ].join(' ')}
+              >
+                <Icon
+                  size={16}
+                  strokeWidth={active ? 2.5 : 2}
+                  className={active ? 'text-[#f97316]' : 'text-[#9ca3af] group-hover:text-[#6b7280]'}
+                />
+                {label}
+                {active && (
+                  <ChevronRight size={13} className="ml-auto text-[#f97316] opacity-60" />
+                )}
+              </button>
+            );
+          })}
         </nav>
+
+        {/* Bottom */}
+        <div className="px-4 py-4 border-t border-[#e8eaed] space-y-0.5">
+          {[{ icon: Bell, label: 'Alerts' }, { icon: Settings, label: 'Settings' }].map(({ icon: Icon, label }) => (
+            <button
+              key={label}
+              className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] font-medium
+                         text-[#9ca3af] hover:text-[#4b5563] hover:bg-[#f9fafb] transition-colors"
+            >
+              <Icon size={15} />
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {/* Status pill */}
+        <div className="mx-4 mb-4 flex items-center gap-2 px-3 py-2 bg-[#f0fdf4] rounded-lg">
+          <span className="relative flex h-2 w-2">
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#22c55e] opacity-75" />
+            <span className="relative inline-flex h-2 w-2 rounded-full bg-[#22c55e]" />
+          </span>
+          <span className="text-[11px] font-medium text-[#15803d]">All systems operational</span>
+        </div>
       </aside>
 
-      {/* Main Content */}
-      <main className="flex-1 bg-gray-50">
-        <header className="bg-white border-b border-gray-200 px-8 py-4">
-          <h1 className="text-xl font-semibold text-gray-900">
-            {tab === 'dashboard' && 'Overview'}
-            {tab === 'chart' && 'Traffic Trends'}
-            {tab === 'map' && 'Camera Map'}
-          </h1>
+      {/* Overlay for mobile */}
+      {open && (
+        <div
+          className="fixed inset-0 z-30 bg-black/20 lg:hidden"
+          onClick={() => setOpen(false)}
+        />
+      )}
+
+      {/* ── Main ────────────────────────────────────────────── */}
+      <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
+        {/* Top bar */}
+        <header className="shrink-0 flex items-center gap-4 px-6 h-14 bg-white border-b border-[#e8eaed]">
+          <button
+            onClick={() => setOpen(true)}
+            className="lg:hidden text-[#6b7280] hover:text-[#1a1a2e]"
+          >
+            <Menu size={18} />
+          </button>
+
+          {/* Breadcrumb */}
+          <div className="flex items-center gap-1.5 text-[13px]">
+            <span className="text-[#9ca3af]">TrafficOps</span>
+            <ChevronRight size={12} className="text-[#d1d5db]" />
+            <span className="font-medium text-[#1a1a2e]">
+              {NAV.find(n => n.id === tab)?.label}
+            </span>
+          </div>
+
+          <div className="ml-auto flex items-center gap-3">
+            <div className="flex items-center gap-1.5 text-[12px] text-[#6b7280]">
+              <Wifi size={13} className="text-[#22c55e]" />
+              <span>Live</span>
+            </div>
+            <div className="w-7 h-7 rounded-full bg-[#f97316] flex items-center justify-center">
+              <span className="text-[11px] font-semibold text-white">AD</span>
+            </div>
+          </div>
         </header>
 
-        <div className="p-8 max-w-7xl">
-          {tab === 'dashboard' && <Dashboard />}
-          {tab === 'chart' && <RegionChart />}
-          {tab === 'map' && <TrafficMap />}
-        </div>
-      </main>
+        {/* Page content */}
+        <main className="flex-1 overflow-y-auto scrollbar-thin p-6">
+          {tab === 'overview' && <Dashboard />}
+          {tab === 'trends'   && <RegionChart />}
+          {tab === 'map'      && <TrafficMap />}
+        </main>
+      </div>
     </div>
   );
 }
