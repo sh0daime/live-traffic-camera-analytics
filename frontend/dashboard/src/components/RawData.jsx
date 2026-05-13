@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, Fragment } from 'react';
 import { useTimeContext } from '../App';
 import { fetchRawData, exportRawDataCsv, fetchRegions, fetchDistricts } from '../api';
 import { ChevronLeft, ChevronRight, Database, Filter, Eye, EyeOff, X, Download, ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react';
@@ -219,9 +219,8 @@ export default function RawData() {
                 </thead>
                 <tbody>
                   {sortedRows.map(row => (
-                    <>
+                    <Fragment key={row.id}>
                       <tr
-                        key={row.id}
                         className="border-t transition-colors cursor-pointer"
                         style={{ borderColor: 'var(--border-subtle)' }}
                         onClick={() => setExpandedId(expandedId === row.id ? null : row.id)}
@@ -259,7 +258,7 @@ export default function RawData() {
                         ))}
                       </tr>
                       {expandedId === row.id && (
-                        <tr key={`${row.id}-expanded`}>
+                        <tr>
                           <td colSpan={COLS.length + 1} className="px-4 py-3"
                             style={{ background: 'var(--bg-base)' }}>
                             <pre className="text-xs font-mono overflow-x-auto rounded-lg p-3 border"
@@ -269,7 +268,7 @@ export default function RawData() {
                           </td>
                         </tr>
                       )}
-                    </>
+                    </Fragment>
                   ))}
                 </tbody>
               </table>
