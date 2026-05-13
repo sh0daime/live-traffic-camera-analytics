@@ -117,10 +117,9 @@ export default function Dashboard() {
     ? Math.round(latency.reduce((s, d) => s + (d.avg_function_latency_ms || 0), 0) / latency.length)
     : 0;
 
-  const getBadge = (val, max) => {
-    const pct = max > 0 ? val / max : 0;
-    if (pct > 0.75) return { label: 'High',   color: 'var(--danger)',  bg: 'rgba(220,38,38,0.12)' };
-    if (pct > 0.4)  return { label: 'Medium', color: 'var(--warning)', bg: 'rgba(245,158,11,0.12)' };
+  const getBadge = (avg) => {
+    if (avg > 30) return { label: 'High',   color: 'var(--danger)',  bg: 'rgba(220,38,38,0.12)' };
+    if (avg > 15) return { label: 'Medium', color: 'var(--warning)', bg: 'rgba(245,158,11,0.12)' };
     return                  { label: 'Low',    color: 'var(--success)', bg: 'rgba(34,197,94,0.12)' };
   };
 
@@ -327,7 +326,7 @@ export default function Dashboard() {
             <table className="w-full text-[13px]">
               <thead>
                 <tr style={{ background: 'var(--bg-base)' }}>
-                  {['Region', 'Total Vehicles', 'Avg / Hour', 'Share', 'Status'].map(h => (
+                  {['Region', 'Total Vehicles', 'Avg / Snap', 'Share', 'Status'].map(h => (
                     <th key={h} className="px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-left"
                       style={{ color: 'var(--text-tertiary)' }}>
                       {h === 'Share' ? (
@@ -338,7 +337,7 @@ export default function Dashboard() {
                       ) : h === 'Status' ? (
                         <span className="inline-flex items-center gap-1">
                           Status
-                          <InfoTooltip text="Traffic intensity relative to the busiest region: High (>75%), Medium (40-75%), Low (<40%)." />
+                          <InfoTooltip text="Traffic intensity based on average vehicles per snapshot: High (>30), Medium (15-30), Low (<15)." />
                         </span>
                       ) : h}
                     </th>
@@ -349,7 +348,7 @@ export default function Dashboard() {
                 {loading && data.length === 0 && <SkeletonRow cols={5} />}
                 {data.map((row, i) => {
                   const sharePct = totalVehicles > 0 ? ((row.total || 0) / totalVehicles) * 100 : 0;
-                  const badge = getBadge(row.total || 0, maxTotal);
+                  const badge = getBadge(row.average || 0);
                   return (
                     <tr
                       key={row.region}

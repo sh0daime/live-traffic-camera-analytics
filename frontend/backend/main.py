@@ -72,6 +72,7 @@ class SummaryItem(BaseModel):
     region: Optional[str]
     total: int
     average: float
+    avg_per_hour: float
 
 
 class CameraPoint(BaseModel):
@@ -262,22 +263,37 @@ def api_summary(hours: int = 24):
     cur = conn.cursor()
     cur.execute(
         """
-        SELECT region,
-               COALESCE(SUM(total_vehicle_count), 0) as total,
-               COALESCE(AVG(total_vehicle_count), 0) as avg_count
-        FROM traffic_observations
-        WHERE captured_at >= NOW() - INTERVAL '%s hours'
-          AND region IS NOT NULL
-        GROUP BY region
-        ORDER BY total DESC
+        WITH region_hourly AS (
+            SELECT region,
+                   DATE_TRUNC('hour', captured_at) as hr,
+                   SUM(total_vehicle_count) as hourly_total
+            FROM traffic_observations
+            WHERE captured_at >= NOW() - INTERVAL '%s hours'
+              AND region IS NOT NULL
+            GROUP BY region, hr
+        ),
+        region_stats AS (
+            SELECT region,
+                   COALESCE(SUM(total_vehicle_count), 0) as total,
+                   COALESCE(AVG(total_vehicle_count), 0) as avg_count
+            FROM traffic_observations
+            WHERE captured_at >= NOW() - INTERVAL '%s hours'
+              AND region IS NOT NULL
+            GROUP BY region
+        )
+        SELECT s.region, s.total, s.avg_count, COALESCE(AVG(h.hourly_total), 0) as avg_per_hour
+        FROM region_stats s
+        LEFT JOIN region_hourly h ON s.region = h.region
+        GROUP BY s.region, s.total, s.avg_count
+        ORDER BY s.total DESC
         """,
-        (hours,),
+        (hours, hours),
     )
     rows = cur.fetchall()
     cur.close()
     conn.close()
     return [
-        {"region": r[0], "total": int(r[1]), "average": round(float(r[2]), 2)}
+        {"region": r[0], "total": int(r[1]), "average": round(float(r[2]), 2), "avg_per_hour": round(float(r[3]), 1)}
         for r in rows
     ]
 
