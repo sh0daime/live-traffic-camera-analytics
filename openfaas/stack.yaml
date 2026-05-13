@@ -22,7 +22,7 @@ functions:
       # SNAPSHOT_PUBLIC_BASE_URL uses localhost so browsers can load images while MinIO is port-forwarded:
       #   kubectl port-forward svc/traffic-minio 9000:9000 9001:9001
       # The function runs inside the cluster; snapshot_url is a convenience URL for local/demo dashboards and may be wrong if forwarded ports differ.
-      SNAPSHOT_STORAGE_ENABLED: "false"
+      SNAPSHOT_STORAGE_ENABLED: "true"
       MINIO_ENDPOINT: "traffic-minio.default.svc.cluster.local:9000"
       MINIO_ACCESS_KEY: "traffic_minio"
       MINIO_SECRET_KEY: "traffic_minio_password"
