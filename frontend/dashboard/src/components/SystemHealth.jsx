@@ -10,7 +10,7 @@ import {
   HeartPulse, Clock, Database, Zap, Activity, AlertTriangle,
   Server, BrainCircuit, ArrowUpRight
 } from 'lucide-react';
-import { buildChartOptions, formatDate } from '../lib/utils';
+import { buildChartOptions, formatDate, getRecommendedGranularity } from '../lib/utils';
 
 ChartJS.register(
   CategoryScale, LinearScale, PointElement,
@@ -48,7 +48,7 @@ export default function SystemHealth() {
     setLoading(true);
     Promise.all([
       fetchSystemHealth(),
-      fetchLatencyTrend(Math.min(hours, 48)),
+      fetchLatencyTrend(Math.min(hours, 48), getRecommendedGranularity(Math.min(hours, 48))),
     ])
       .then(([h, l]) => {
         setHealth(h);

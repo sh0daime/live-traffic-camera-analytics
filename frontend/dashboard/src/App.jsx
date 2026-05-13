@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, createContext, useContext } from 'rea
 import { Routes, Route, useLocation, useNavigate, Navigate } from 'react-router-dom';
 import {
   LayoutDashboard, TrendingUp, Map, Database, ChevronRight,
-  Activity, Wifi, Bell, Settings, Menu, X, Moon, Sun,
+  Activity, Wifi, Menu, X, Moon, Sun,
   Timer, Stethoscope, ArrowLeft, ChevronDown
 } from 'lucide-react';
 import Dashboard from './components/Dashboard';
@@ -138,27 +138,6 @@ export default function App() {
                 );
               })}
             </nav>
-
-            <div className="px-4 py-4 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
-              <button
-                className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors"
-                style={{ color: 'var(--text-tertiary)' }}
-                onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-base)'}
-                onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
-              >
-                <Bell size={15} />
-                Alerts
-              </button>
-              <button
-                className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors"
-                style={{ color: 'var(--text-tertiary)' }}
-                onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-base)'}
-                onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
-              >
-                <Settings size={15} />
-                Settings
-              </button>
-            </div>
 
             <div className="mx-4 mb-4 flex items-center gap-2 px-3 py-2 rounded-lg"
               style={{ background: dark ? 'rgba(34,197,94,0.1)' : '#f0fdf4' }}>
