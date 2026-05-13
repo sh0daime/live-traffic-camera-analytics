@@ -20,12 +20,14 @@ Things are **decoupled** on Kubernetes: serverless handlers, CV serving, databas
 
 | Layer | Status |
 |--------|--------|
-| Live image path | **Poller → OpenFaaS `image-pipeline` → YOLO → Postgres `traffic_observations`** |
+| Live image path | **Poller → OpenFaaS `image-pipeline` → YOLO → Postgres `traffic_observations`** (+ optional **MinIO** snapshot bytes — **[storage/README.md](storage/README.md)**) |
 | Camera metadata | Optional **`traffic_cameras`** (+ XML import, JSON camera configs) |
 | Batch analytics | **`spark/`** job retrains **each run on current observation history**, writes **`traffic_predictions`**, **`traffic_model_metrics`**, runs **backtests** → **`traffic_prediction_backtests`**; scheduled via **`deploy/spark-prediction-cronjob.yaml`** |
 | Infrastructure observability | **Prometheus + Grafana** (`kube-prometheus-stack`), ServiceMonitors/PodMonitors, optional Postgres exporter — install/runbook **[monitoring/README.md](monitoring/README.md)** |
 | YOLO autoscaling (optional) | **Horizontal Pod Autoscaler** on **`yolo-deployment`** (CPU) — manifests **`deploy/yolo-hpa.yaml`**, prerequisites (**metrics-server**), load tests — **[autoscaling/README.md](autoscaling/README.md)** |
-| Human-facing analytics UI | **TODO:** unified **traffic analytics dashboard / frontend** (not shipped yet — use **`latest_traffic_predictions`**, **`latest_prediction_backtest_summary`**, and other SQL/views in Postgres for interim reporting). |
+| MinIO snapshots (optional) | **S3-compatible** object storage for raw camera images; **`traffic_observations`** stores **references only** (`snapshot_*` columns), not image bytes — **`deploy/minio.yaml`**, **`make storage-*`**, **[storage/README.md](storage/README.md)** |
+| MinIO snapshot cleanup (optional) | **CronJob** removes objects under **`traffic-snapshots/snapshots/`** older than **48h** (every **6h**) so the PVC does not grow forever — **`deploy/minio-cleanup-cronjob.yaml`**, **`make storage-cleanup-*`** — **[storage/README.md](storage/README.md)** |
+| Human-facing analytics UI | **TODO:** unified **traffic analytics dashboard / frontend** (not shipped yet — use **`latest_camera_observations`** for latest counts **and snapshot URLs**; older **`snapshot_url`** values may **404** after retention cleanup while counts remain — **`latest_traffic_predictions`**, **`latest_prediction_backtest_summary`**, and other SQL/views for interim reporting). |
 
 ---
 
@@ -33,17 +35,17 @@ Things are **decoupled** on Kubernetes: serverless handlers, CV serving, databas
 
 End-to-end flow after the latest changes:
 
-**Live path:** **Traffic Camera Poller** (`ingestion/camera_poller.py`) → **OpenFaaS `image-pipeline`** → **YOLO TensorFlow Serving** (`yolo-service`) → **`traffic_observations`** in Postgres (`traffic_monitoring` database).
+**Live path:** **Traffic Camera Poller** (`ingestion/camera_poller.py`) → **OpenFaaS `image-pipeline`** → optional **MinIO** snapshot upload (`traffic-snapshots`) → **YOLO TensorFlow Serving** (`yolo-service`) → **`traffic_observations`** in Postgres (`traffic_monitoring` database), with **snapshot references only** (no image blobs in the database).
 
-**Operations (optional, separate installs):** **[Prometheus / Grafana](monitoring/README.md)** for Kubernetes and pipeline infra metrics (distinct from a future traffic analytics UI). **[YOLO CPU autoscaling](autoscaling/README.md)** via **`deploy/yolo-hpa.yaml`** (requires **metrics-server**).
+**Operations (optional, separate installs):** **[Prometheus / Grafana](monitoring/README.md)** for Kubernetes and pipeline infra metrics (distinct from a future traffic analytics UI). **[YOLO CPU autoscaling](autoscaling/README.md)** via **`deploy/yolo-hpa.yaml`** (requires **metrics-server**). **[MinIO snapshot storage](storage/README.md)** via **`deploy/minio.yaml`** (`make storage-install`); optional **[snapshot retention CronJob](storage/README.md)** **`deploy/minio-cleanup-cronjob.yaml`** (`make storage-cleanup-install`).
 
 **Batch path (Spark, optional CronJob):** reads **`traffic_observations`** (+ **`traffic_cameras`** joins), retrains **from scratch each run on the observation history snapshot** in the DB at that moment, appends **`traffic_predictions`**, **`traffic_model_metrics`**, evaluates past forecasts into **`traffic_prediction_backtests`** (when enabled). Artifact: **`spark/traffic_prediction_job.py`**, schedule **`deploy/spark-prediction-cronjob.yaml`** → CronJob **`traffic-spark-prediction`**.
 
-**Postgres artifact summary** (DDL in **`db/schema.sql`**; kube init via **`deploy/postgres.yaml`**): **`traffic_observations`**, **`traffic_cameras`**, **`traffic_predictions`**, **`traffic_model_metrics`**, **`traffic_prediction_backtests`**; analytical **views** (e.g. **`latest_traffic_predictions`**, **`latest_prediction_backtest_summary`**) for dashboards/queries — see schema file for full list.
+**Postgres artifact summary** (DDL in **`db/schema.sql`**; kube init via **`deploy/postgres.yaml`**): **`traffic_observations`** (YOLO counts + optional **`snapshot_*`** references to MinIO, **not** raw images), **`traffic_cameras`**, **`traffic_predictions`**, **`traffic_model_metrics`**, **`traffic_prediction_backtests`**; analytical **views** (e.g. **`latest_camera_observations`**, **`latest_traffic_predictions`**, **`latest_prediction_backtest_summary`**) for dashboards/queries — see schema file for full list.
 
 Optional static camera metadata lives in **`traffic_cameras`** (loaded from HK government XML via `ingestion/import_camera_metadata.py`). The poller reads JSON configs (often from **`generate_camera_config.py --sample` / `--limit`**). The poller itself also accepts **`--limit`** as a runtime cap independent of config generation.
 
-The OpenFaaS function accepts JSON (including base64 image and optional camera metadata), runs YOLO inference, returns per-class vehicle counts and latencies, and (when `DB_ENABLED=true`) inserts a row into Postgres. If Postgres is unreachable, inference still succeeds and the response includes `db_inserted: false` and a short `db_error` message. The function does **not** require `traffic_cameras` to exist.
+The OpenFaaS function accepts JSON (including base64 image and optional camera metadata), optionally uploads the **original** snapshot bytes to **MinIO** (`SNAPSHOT_STORAGE_ENABLED`), runs YOLO inference, returns per-class vehicle counts and latencies, and (when `DB_ENABLED=true`) inserts a row into Postgres including **snapshot reference fields** (`snapshot_bucket`, `snapshot_object_key`, `snapshot_url`, …). If Postgres or MinIO is unreachable, inference can still succeed; failed optional persistence is surfaced in the JSON (`db_inserted`, `snapshot_stored`, `snapshot_error`, …). The function does **not** require `traffic_cameras` to exist.
 
 Database schema is defined in `db/schema.sql`. Kubernetes applies the same schema on first startup via `deploy/postgres.yaml` (mounted into the Postgres image `docker-entrypoint-initdb.d`). **Existing** Postgres volumes created before the `traffic_cameras` table was added need a one-time apply of the new DDL (re-run the `CREATE TABLE` / index statements from `db/schema.sql`, or recreate the database).
 
@@ -305,18 +307,19 @@ python ingestion/camera_poller.py \
 
 **Completed (core analytics pipeline):**
 
-- **OpenFaaS `image-pipeline`:** HTTP ingress, YOLO call, per-class counts (car / motorcycle / bus / truck), latencies; optional Postgres insert (`DB_ENABLED`); resilience when DB is down.
+- **OpenFaaS `image-pipeline`:** HTTP ingress, optional **MinIO** snapshot upload, YOLO call, per-class counts (car / motorcycle / bus / truck), latencies; optional Postgres insert (`DB_ENABLED`); resilience when DB or object storage fails.
 - **YOLO / TensorFlow Serving** deployment (`deploy/yolo.yaml`): TensorFlow Serving behind **`yolo-service`**; resource requests for Metrics/HPA.
 - **YOLO CPU autoscaling (optional):** `HorizontalPodAutoscaler` **`deploy/yolo-hpa.yaml`** — full setup, metrics-server, and load-testing notes in **[autoscaling/README.md](autoscaling/README.md)** (repo root **`make autoscaling-install`**).
 - **Infrastructure monitoring (optional):** Prometheus + Grafana via Helm **`kube-prometheus-stack`**, dashboards, exporters — **[monitoring/README.md](monitoring/README.md)** (`make monitoring-install`).
-- **Postgres** deployment + **full schema**: `traffic_observations`, `traffic_cameras`; **prediction** tables `traffic_predictions`, `traffic_model_metrics`; **backtest** table `traffic_prediction_backtests`; plus views (traffic summaries, **`latest_traffic_predictions`**, **`latest_prediction_backtest_summary`**, …) — **`db/schema.sql`**, mirrored in **`deploy/postgres.yaml`** init ConfigMap where applicable.
+- **Postgres** deployment + **full schema**: `traffic_observations` (**snapshot reference columns** for MinIO, not image blobs), `traffic_cameras`; **prediction** tables `traffic_predictions`, `traffic_model_metrics`; **backtest** table `traffic_prediction_backtests`; plus views (traffic summaries, **`latest_camera_observations`**, **`latest_traffic_predictions`**, **`latest_prediction_backtest_summary`**, …) — **`db/schema.sql`**, mirrored in **`deploy/postgres.yaml`** init ConfigMap where applicable.
+- **MinIO snapshot storage (optional):** **`deploy/minio.yaml`**, **`make storage-install`** — runbook **[storage/README.md](storage/README.md)**. Optional **retention CronJob** **`deploy/minio-cleanup-cronjob.yaml`** (**48h** default, **6h** schedule), **`make storage-cleanup-install`** / **`make storage-cleanup-run`**.
 - **Ingest simulation:** **`ingestion/camera_poller.py`**, **`generate_camera_config.py`**, HK XML under **`data/`**, **`import_camera_metadata.py`** for **`traffic_cameras`** upserts.
 - **Spark batch forecasting + evaluation:** **`spark/traffic_prediction_job.py`** (RandomForest, lag/rolling features, effective horizon, hybrid congestion labeling, JDBC read/write); **`spark/Dockerfile`**, **`spark/requirements.txt`** (PySpark pin, JDBC image deps, **`numpy`** for MLlib); runbook **`spark/README.md`**.
 - **Kubernetes scheduling:** CronJob **`traffic-spark-prediction`** — **`deploy/spark-prediction-cronjob.yaml`** (`suspend` / delete to pause; see Spark section).
 
 **TODO:**
 
-- Unified **traffic analytics dashboard / frontend** atop observations + forecasts (beyond ad-hoc SQL / views).
+- Unified **traffic analytics dashboard / frontend** atop observations + forecasts (beyond ad-hoc SQL / views); **`latest_camera_observations`** exposes **`snapshot_url`** / **`snapshot_object_key`** for thumbnail integration with MinIO.
 
 # Deployment
 
@@ -384,6 +387,17 @@ kubectl rollout status deploy/traffic-postgres
 
 The Postgres service is reachable inside the cluster as `traffic-postgres.default.svc.cluster.local:5432`.
 
+**C. Deploy MinIO (optional — traffic snapshots):**
+
+```bash
+kubectl apply -f deploy/minio.yaml
+kubectl rollout status deploy/traffic-minio
+```
+
+See **[storage/README.md](storage/README.md)** and **`make storage-install`** / **`make storage-forward`**.
+
+Optional — stop PVC growth from snapshots: **`kubectl apply -f deploy/minio-cleanup-cronjob.yaml`** or **`make storage-cleanup-install`** (default **48h** retention, runs **every 6h**; **`make storage-cleanup-run`** for a manual pass).
+
 ## 3 Observability and autoscaling (optional)
 
 These layers are **not** required for the core ingest path but are useful for demos and coursework reports.
@@ -399,6 +413,12 @@ Install **kube-prometheus-stack** into the **`monitoring`** namespace, import th
 Apply **`deploy/yolo-hpa.yaml`** after **`deploy/yolo.yaml`**. **CPU-based HPA** needs **metrics-server** (`kubectl top pods` working). OpenFaaS **`image-pipeline`** scaling is separate from scaling **`yolo-deployment`**.
 
 **→ Full instructions:** [autoscaling/README.md](autoscaling/README.md)
+
+### 3.3 MinIO snapshot storage (object storage)
+
+Deploy **`deploy/minio.yaml`**, port-forward **`traffic-minio`**, apply **`db/schema.sql`** on existing DBs, rebuild **`image-pipeline`** after **`requirements.txt`** changes. **`traffic_observations`** holds **`snapshot_*`** references only. Optional **object retention:** **`deploy/minio-cleanup-cronjob.yaml`** (see **[storage/README.md](storage/README.md)**).
+
+**→ Full instructions:** [storage/README.md](storage/README.md)
 
 ## 4 Deploy OpenFaas Serverless Function
 

@@ -25,6 +25,25 @@ CREATE TABLE IF NOT EXISTS traffic_observations (
 ALTER TABLE traffic_observations
 ADD COLUMN IF NOT EXISTS db_latency_ms DOUBLE PRECISION;
 
+ALTER TABLE traffic_observations
+ADD COLUMN IF NOT EXISTS snapshot_bucket TEXT;
+
+ALTER TABLE traffic_observations
+ADD COLUMN IF NOT EXISTS snapshot_object_key TEXT;
+
+ALTER TABLE traffic_observations
+ADD COLUMN IF NOT EXISTS snapshot_url TEXT;
+
+ALTER TABLE traffic_observations
+ADD COLUMN IF NOT EXISTS snapshot_stored BOOLEAN NOT NULL DEFAULT FALSE;
+
+ALTER TABLE traffic_observations
+ADD COLUMN IF NOT EXISTS snapshot_error TEXT;
+
+CREATE INDEX IF NOT EXISTS idx_traffic_observations_snapshot_object
+ON traffic_observations (snapshot_object_key)
+WHERE snapshot_object_key IS NOT NULL;
+
 CREATE INDEX IF NOT EXISTS idx_traffic_observations_camera_time
 ON traffic_observations (camera_id, captured_at DESC);
 
@@ -76,7 +95,12 @@ SELECT DISTINCT ON (o.camera_id)
     o.db_latency_ms,
     o.function_latency_ms,
     o.confidence_threshold,
-    o.raw_detection_count
+    o.raw_detection_count,
+    o.snapshot_bucket,
+    o.snapshot_object_key,
+    o.snapshot_url,
+    o.snapshot_stored,
+    o.snapshot_error
 FROM traffic_observations o
 LEFT JOIN traffic_cameras c
     ON o.camera_id = c.camera_id

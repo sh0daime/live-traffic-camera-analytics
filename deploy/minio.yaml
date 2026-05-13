@@ -1,0 +1,135 @@
+# MinIO standalone deployment for COMP4651 traffic snapshot storage (local/course demo).
+# Credentials below are DEMO ONLY — do not use in production.
+
+apiVersion: v1
+kind: Secret
+metadata:
+  name: traffic-minio-secret
+  labels:
+    app: traffic-minio
+type: Opaque
+stringData:
+  MINIO_ROOT_USER: traffic_minio
+  MINIO_ROOT_PASSWORD: traffic_minio_password
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: traffic-minio-pvc
+  labels:
+    app: traffic-minio
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: traffic-minio
+  labels:
+    app: traffic-minio
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: traffic-minio
+  template:
+    metadata:
+      labels:
+        app: traffic-minio
+    spec:
+      containers:
+        - name: minio
+          image: minio/minio:latest
+          args:
+            - server
+            - /data
+            - --console-address
+            - ":9001"
+          ports:
+            - containerPort: 9000
+              name: api
+            - containerPort: 9001
+              name: console
+          envFrom:
+            - secretRef:
+                name: traffic-minio-secret
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          readinessProbe:
+            httpGet:
+              path: /minio/health/ready
+              port: api
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /minio/health/live
+              port: api
+            initialDelaySeconds: 10
+            periodSeconds: 10
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: traffic-minio-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: traffic-minio
+  labels:
+    app: traffic-minio
+spec:
+  type: ClusterIP
+  selector:
+    app: traffic-minio
+  ports:
+    - name: api
+      port: 9000
+      targetPort: api
+    - name: console
+      port: 9001
+      targetPort: console
+---
+# Creates bucket traffic-snapshots and sets anonymous download (public read) for local dashboard demos.
+# PUBLIC READ IS DEMO-ONLY — use private buckets + presigned URLs or a backend proxy in production.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: traffic-minio-init
+  labels:
+    app: traffic-minio
+spec:
+  backoffLimit: 12
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app: traffic-minio-init
+    spec:
+      restartPolicy: OnFailure
+      # No separate wait initContainer: busybox wget + cluster DNS/network can hang misleadingly.
+      # The mc script below already retries until `mc alias set` succeeds.
+      containers:
+        - name: mc
+          image: minio/mc:latest
+          envFrom:
+            - secretRef:
+                name: traffic-minio-secret
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -eu
+              endpoint="http://traffic-minio.default.svc.cluster.local:9000"
+              echo "Waiting for MinIO at ${endpoint}..."
+              until mc alias set init "${endpoint}" "${MINIO_ROOT_USER}" "${MINIO_ROOT_PASSWORD}" >/dev/null 2>&1; do
+                sleep 3
+              done
+              mc mb init/traffic-snapshots --ignore-existing
+              mc anonymous set download init/traffic-snapshots
+              echo "Bucket traffic-snapshots ready (anonymous download enabled — demo only)."

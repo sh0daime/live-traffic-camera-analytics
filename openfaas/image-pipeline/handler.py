@@ -2,8 +2,12 @@ import base64
 import binascii
 import json
 import os
+import re
 import time
+import uuid
 from datetime import datetime, timezone
+from io import BytesIO
+from urllib.parse import quote
 
 import cv2
 import numpy as np
@@ -15,6 +19,7 @@ DEFAULT_YOLO_URL = (
     "http://yolo-service.default.svc.cluster.local:8501/v1/models/yolo26n:predict"
 )
 DEFAULT_DB_HOST = "traffic-postgres.default.svc.cluster.local"
+DEFAULT_MINIO_ENDPOINT = "traffic-minio.default.svc.cluster.local:9000"
 
 # YOLO class IDs for vehicles (YOLO26n COCO-style mapping)
 _CLASS_CAR = 2
@@ -62,6 +67,23 @@ def _get_config():
         "DB_USER": os.environ.get("DB_USER", "traffic_user").strip(),
         "DB_PASSWORD": os.environ.get("DB_PASSWORD", "traffic_password"),
         "DB_CONNECT_TIMEOUT_SECONDS": _env_int("DB_CONNECT_TIMEOUT_SECONDS", 5),
+        "SNAPSHOT_STORAGE_ENABLED": _env_bool("SNAPSHOT_STORAGE_ENABLED", False),
+        "MINIO_ENDPOINT": os.environ.get(
+            "MINIO_ENDPOINT", DEFAULT_MINIO_ENDPOINT
+        ).strip(),
+        "MINIO_ACCESS_KEY": os.environ.get(
+            "MINIO_ACCESS_KEY", "traffic_minio"
+        ).strip(),
+        "MINIO_SECRET_KEY": os.environ.get(
+            "MINIO_SECRET_KEY", "traffic_minio_password"
+        ),
+        "MINIO_BUCKET": os.environ.get(
+            "MINIO_BUCKET", "traffic-snapshots"
+        ).strip(),
+        "MINIO_SECURE": _env_bool("MINIO_SECURE", False),
+        "SNAPSHOT_PUBLIC_BASE_URL": os.environ.get(
+            "SNAPSHOT_PUBLIC_BASE_URL", ""
+        ).strip(),
     }
 
 
@@ -144,6 +166,113 @@ def _short_err(msg: str, max_len: int = 200) -> str:
     return msg
 
 
+def _sanitize_camera_id(camera_id: str) -> str:
+    s = str(camera_id).strip()
+    if not s:
+        return "unknown"
+    return re.sub(r"[^a-zA-Z0-9._-]+", "_", s)
+
+
+def _build_snapshot_object_key(camera_id: str, captured_at_dt: datetime) -> str:
+    safe = _sanitize_camera_id(camera_id)
+    ca = captured_at_dt.astimezone(timezone.utc)
+    y = ca.strftime("%Y")
+    m = ca.strftime("%m")
+    d = ca.strftime("%d")
+    hhmmss = ca.strftime("%H%M%S")
+    short = uuid.uuid4().hex[:8]
+    return f"snapshots/{safe}/{y}/{m}/{d}/{hhmmss}_{short}.jpg"
+
+
+def _build_public_snapshot_url(base_url: str, bucket: str, object_key: str) -> str:
+    base = base_url.rstrip("/")
+    enc_bucket = quote(bucket, safe="")
+    enc_key = quote(object_key, safe="/")
+    return f"{base}/{enc_bucket}/{enc_key}"
+
+
+def _minio_put_object(
+    endpoint,
+    access_key,
+    secret_key,
+    secure,
+    bucket,
+    object_key,
+    data,
+    content_type,
+):
+    """Upload bytes to MinIO (extracted for tests via patch)."""
+    from minio import Minio
+
+    client = Minio(
+        endpoint,
+        access_key=access_key,
+        secret_key=secret_key,
+        secure=secure,
+    )
+    client.put_object(
+        bucket,
+        object_key,
+        BytesIO(data),
+        length=len(data),
+        content_type=content_type,
+    )
+
+
+def _try_snapshot_upload(config, camera_id, captured_at_dt, image_bytes):
+    """Upload original snapshot bytes to MinIO when enabled; never raises."""
+    empty = {
+        "snapshot_stored": False,
+        "snapshot_bucket": None,
+        "snapshot_object_key": None,
+        "snapshot_url": None,
+        "snapshot_error": None,
+    }
+    if not config["SNAPSHOT_STORAGE_ENABLED"]:
+        return empty
+
+    bucket = config["MINIO_BUCKET"]
+    object_key = _build_snapshot_object_key(camera_id, captured_at_dt)
+    try:
+        _minio_put_object(
+            config["MINIO_ENDPOINT"],
+            config["MINIO_ACCESS_KEY"],
+            config["MINIO_SECRET_KEY"],
+            config["MINIO_SECURE"],
+            bucket,
+            object_key,
+            image_bytes,
+            "image/jpeg",
+        )
+        out = {
+            "snapshot_stored": True,
+            "snapshot_bucket": bucket,
+            "snapshot_object_key": object_key,
+            "snapshot_url": None,
+            "snapshot_error": None,
+        }
+        pub = config["SNAPSHOT_PUBLIC_BASE_URL"]
+        if pub:
+            out["snapshot_url"] = _build_public_snapshot_url(
+                pub, bucket, object_key
+            )
+        return out
+    except Exception as e:
+        empty["snapshot_error"] = _short_err(e)
+        return empty
+
+
+def _attach_snapshot_to_payload(payload, snap, storage_enabled):
+    payload["snapshot_storage_enabled"] = storage_enabled
+    payload["snapshot_stored"] = snap["snapshot_stored"]
+    payload["snapshot_bucket"] = snap["snapshot_bucket"]
+    payload["snapshot_object_key"] = snap["snapshot_object_key"]
+    payload["snapshot_url"] = snap["snapshot_url"]
+    err = snap.get("snapshot_error")
+    if err:
+        payload["snapshot_error"] = err
+
+
 def _insert_observation(config, record, t_function_start):
     """INSERT row then UPDATE latency columns so DB matches full wall time."""
     t_db_start = time.perf_counter()
@@ -167,13 +296,16 @@ def _insert_observation(config, record, t_function_start):
                         model_latency_ms, function_latency_ms,
                         db_latency_ms,
                         confidence_threshold,
-                        raw_detection_count
+                        raw_detection_count,
+                        snapshot_bucket, snapshot_object_key, snapshot_url,
+                        snapshot_stored, snapshot_error
                     ) VALUES (
                         %s, %s, %s, %s, %s,
                         %s, %s, %s, %s, %s,
                         %s, NULL,
                         NULL,
-                        %s, %s
+                        %s, %s,
+                        %s, %s, %s, %s, %s
                     ) RETURNING id
                     """,
                     (
@@ -190,6 +322,11 @@ def _insert_observation(config, record, t_function_start):
                         record.get("model_latency_ms"),
                         record.get("confidence_threshold"),
                         record.get("raw_detection_count"),
+                        record.get("snapshot_bucket"),
+                        record.get("snapshot_object_key"),
+                        record.get("snapshot_url"),
+                        record.get("snapshot_stored"),
+                        record.get("snapshot_error"),
                     ),
                 )
                 row = cur.fetchone()
@@ -257,6 +394,10 @@ def handle(event, context):
     if img is None:
         return _json_response(400, {"error": "Unable to decode image"})
 
+    snap = _try_snapshot_upload(
+        config, camera_id, captured_at_dt, image_bytes
+    )
+
     img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
     img = cv2.resize(img, (640, 640))
     img = img.astype(np.float32)
@@ -316,6 +457,9 @@ def handle(event, context):
         "confidence_threshold": conf_thr,
         "raw_detection_count": counts["raw_detection_count"],
     }
+    _attach_snapshot_to_payload(
+        out, snap, config["SNAPSHOT_STORAGE_ENABLED"]
+    )
 
     if not config["DB_ENABLED"]:
         fn_ms = (time.perf_counter() - t_function_start) * 1000.0
@@ -338,6 +482,11 @@ def handle(event, context):
         "model_latency_ms": out["model_latency_ms"],
         "confidence_threshold": conf_thr,
         "raw_detection_count": counts["raw_detection_count"],
+        "snapshot_bucket": snap["snapshot_bucket"],
+        "snapshot_object_key": snap["snapshot_object_key"],
+        "snapshot_url": snap["snapshot_url"],
+        "snapshot_stored": snap["snapshot_stored"],
+        "snapshot_error": snap["snapshot_error"],
     }
 
     ok, err, db_ms = _insert_observation(

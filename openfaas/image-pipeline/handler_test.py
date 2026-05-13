@@ -99,6 +99,8 @@ def test_valid_image_counts_vehicles(mock_post, monkeypatch):
     assert body["confidence_threshold"] == 0.2
     assert body["raw_detection_count"] == 5
     assert body["db_latency_ms"] is None
+    assert body.get("snapshot_storage_enabled") is False
+    assert body.get("snapshot_stored") is False
     assert "function_latency_ms" in body
     mock_post.assert_called_once()
 
@@ -243,3 +245,177 @@ def test_db_insert_failure_still_200(mock_post, mock_connect, monkeypatch):
     assert body["db_inserted"] is False
     assert "db_error" in body
     assert body["db_latency_ms"] is not None
+
+
+@patch("handler.requests.post")
+def test_snapshot_storage_disabled_skips_minio(mock_post, monkeypatch):
+    monkeypatch.setenv("DB_ENABLED", "false")
+    monkeypatch.setenv("SNAPSHOT_STORAGE_ENABLED", "false")
+    mock_resp = MagicMock()
+    mock_resp.status_code = 200
+    mock_resp.json.return_value = {"predictions": [[[0, 0, 1, 1, 0.9, 2]]]}
+    mock_post.return_value = mock_resp
+
+    with patch("handler._minio_put_object") as mock_put:
+        image_b64 = _make_jpeg_b64()
+        r = handle(_event({"camera_id": "c1", "image_b64": image_b64}), None)
+
+    assert r["statusCode"] == 200
+    mock_put.assert_not_called()
+    body = json.loads(r["body"])
+    assert body["snapshot_storage_enabled"] is False
+    assert body["snapshot_stored"] is False
+    assert body["snapshot_bucket"] is None
+    assert body["snapshot_object_key"] is None
+    assert body["snapshot_url"] is None
+    assert "snapshot_error" not in body
+
+
+@patch("handler._minio_put_object")
+@patch("handler.requests.post")
+def test_snapshot_storage_enabled_upload_ok(mock_post, mock_put, monkeypatch):
+    monkeypatch.setenv("DB_ENABLED", "false")
+    monkeypatch.setenv("SNAPSHOT_STORAGE_ENABLED", "true")
+    monkeypatch.setenv(
+        "SNAPSHOT_PUBLIC_BASE_URL", "http://localhost:9000"
+    )
+
+    mock_resp = MagicMock()
+    mock_resp.status_code = 200
+    mock_resp.json.return_value = {"predictions": [[[0, 0, 1, 1, 0.9, 2]]]}
+    mock_post.return_value = mock_resp
+
+    image_b64 = _make_jpeg_b64()
+    r = handle(
+        _event(
+            {
+                "camera_id": "H106F",
+                "image_b64": image_b64,
+                "captured_at": "2026-05-10T12:00:01Z",
+            }
+        ),
+        None,
+    )
+    assert r["statusCode"] == 200
+    mock_put.assert_called_once()
+    args = mock_put.call_args[0]
+    assert args[4] == "traffic-snapshots"
+    object_key = args[5]
+    assert object_key.startswith("snapshots/H106F/2026/05/10/")
+    assert object_key.endswith(".jpg")
+    assert args[7] == "image/jpeg"
+
+    body = json.loads(r["body"])
+    assert body["snapshot_storage_enabled"] is True
+    assert body["snapshot_stored"] is True
+    assert body["snapshot_bucket"] == "traffic-snapshots"
+    assert body["snapshot_object_key"] == object_key
+    assert body["snapshot_url"].startswith(
+        "http://localhost:9000/traffic-snapshots/"
+    )
+    assert "snapshot_error" not in body
+
+
+@patch("handler._minio_put_object")
+@patch("handler.requests.post")
+def test_snapshot_upload_failure_inference_ok(mock_post, mock_put, monkeypatch):
+    monkeypatch.setenv("DB_ENABLED", "false")
+    monkeypatch.setenv("SNAPSHOT_STORAGE_ENABLED", "true")
+    mock_put.side_effect = OSError("connection refused")
+
+    mock_resp = MagicMock()
+    mock_resp.status_code = 200
+    mock_resp.json.return_value = {"predictions": [[[0, 0, 1, 1, 0.9, 2]]]}
+    mock_post.return_value = mock_resp
+
+    image_b64 = _make_jpeg_b64()
+    r = handle(_event({"camera_id": "c1", "image_b64": image_b64}), None)
+    assert r["statusCode"] == 200
+    body = json.loads(r["body"])
+    assert body["snapshot_storage_enabled"] is True
+    assert body["snapshot_stored"] is False
+    assert body["snapshot_bucket"] is None
+    assert body["snapshot_object_key"] is None
+    assert body["snapshot_url"] is None
+    assert "snapshot_error" in body
+    assert body["car_count"] == 1
+
+
+@patch("handler._minio_put_object")
+@patch("handler.psycopg2.connect")
+@patch("handler.requests.post")
+def test_snapshot_fields_passed_to_db_insert(
+    mock_post, mock_connect, mock_put, monkeypatch
+):
+    monkeypatch.setenv("DB_ENABLED", "true")
+    monkeypatch.setenv("SNAPSHOT_STORAGE_ENABLED", "true")
+    monkeypatch.setenv(
+        "SNAPSHOT_PUBLIC_BASE_URL", "http://localhost:9000"
+    )
+
+    mock_resp = MagicMock()
+    mock_resp.status_code = 200
+    mock_resp.json.return_value = {"predictions": [[[0, 0, 1, 1, 0.9, 2]]]}
+    mock_post.return_value = mock_resp
+
+    mock_cur = MagicMock()
+    mock_cur.fetchone.return_value = (42,)
+    mock_conn = MagicMock()
+    mock_conn.cursor.return_value.__enter__.return_value = mock_cur
+    mock_conn.cursor.return_value.__exit__.return_value = None
+    mock_connect.return_value = mock_conn
+
+    image_b64 = _make_jpeg_b64()
+    r = handle(_event({"camera_id": "camA", "image_b64": image_b64}), None)
+    assert r["statusCode"] == 200
+    mock_put.assert_called_once()
+
+    insert_call = mock_cur.execute.call_args_list[0]
+    sql = insert_call[0][0]
+    params = insert_call[0][1]
+    assert "snapshot_bucket" in sql
+    assert params[-5] == "traffic-snapshots"
+    assert params[-4] is not None
+    assert params[-3] is not None
+    assert params[-2] is True
+    assert params[-1] is None
+
+    body = json.loads(r["body"])
+    assert body["db_inserted"] is True
+    assert body["snapshot_stored"] is True
+
+
+@patch("handler._minio_put_object")
+@patch("handler.psycopg2.connect")
+@patch("handler.requests.post")
+def test_snapshot_upload_failure_db_insert_still_ok(
+    mock_post, mock_connect, mock_put, monkeypatch
+):
+    monkeypatch.setenv("DB_ENABLED", "true")
+    monkeypatch.setenv("SNAPSHOT_STORAGE_ENABLED", "true")
+    mock_put.side_effect = RuntimeError("minio unavailable")
+
+    mock_resp = MagicMock()
+    mock_resp.status_code = 200
+    mock_resp.json.return_value = {"predictions": [[[0, 0, 1, 1, 0.9, 2]]]}
+    mock_post.return_value = mock_resp
+
+    mock_cur = MagicMock()
+    mock_cur.fetchone.return_value = (99,)
+    mock_conn = MagicMock()
+    mock_conn.cursor.return_value.__enter__.return_value = mock_cur
+    mock_conn.cursor.return_value.__exit__.return_value = None
+    mock_connect.return_value = mock_conn
+
+    image_b64 = _make_jpeg_b64()
+    r = handle(_event({"camera_id": "c1", "image_b64": image_b64}), None)
+    assert r["statusCode"] == 200
+    body = json.loads(r["body"])
+    assert body["db_inserted"] is True
+    assert body["snapshot_stored"] is False
+    assert "snapshot_error" in body
+
+    insert_call = mock_cur.execute.call_args_list[0]
+    params = insert_call[0][1]
+    assert params[-2] is False
+    assert params[-1] is not None
