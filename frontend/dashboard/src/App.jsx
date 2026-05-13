@@ -51,6 +51,7 @@ export default function App() {
     return saved ? parseInt(saved, 10) : 24;
   });
   const [open, setOpen] = useState(false);
+  const [backendOnline, setBackendOnline] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -64,6 +65,23 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('timeHours', String(hours));
   }, [hours]);
+
+  useEffect(() => {
+    const check = async () => {
+      try {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 3000);
+        const res = await fetch('/api/health', { signal: ctrl.signal });
+        clearTimeout(t);
+        setBackendOnline(res.ok);
+      } catch {
+        setBackendOnline(false);
+      }
+    };
+    check();
+    const id = setInterval(check, 10000);
+    return () => clearInterval(id);
+  }, []);
 
   const toggleDark = useCallback(() => setDark(d => !d), []);
 
@@ -140,13 +158,17 @@ export default function App() {
             </nav>
 
             <div className="mx-4 mb-4 flex items-center gap-2 px-3 py-2 rounded-lg"
-              style={{ background: dark ? 'rgba(34,197,94,0.1)' : '#f0fdf4' }}>
+              style={{ background: backendOnline ? (dark ? 'rgba(34,197,94,0.1)' : '#f0fdf4') : (dark ? 'rgba(220,38,38,0.1)' : '#fef2f2') }}>
               <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full opacity-75"
-                  style={{ background: 'var(--success)' }} />
-                <span className="relative inline-flex h-2 w-2 rounded-full" style={{ background: 'var(--success)' }} />
+                {backendOnline && (
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full opacity-75"
+                    style={{ background: 'var(--success)' }} />
+                )}
+                <span className="relative inline-flex h-2 w-2 rounded-full" style={{ background: backendOnline ? 'var(--success)' : 'var(--danger)' }} />
               </span>
-              <span className="text-[11px] font-medium" style={{ color: 'var(--success)' }}>All systems operational</span>
+              <span className="text-[11px] font-medium" style={{ color: backendOnline ? 'var(--success)' : 'var(--danger)' }}>
+                {backendOnline ? 'All systems operational' : 'Backend offline'}
+              </span>
             </div>
           </aside>
 
@@ -227,9 +249,9 @@ export default function App() {
                     style={{ color: 'var(--text-tertiary)' }} />
                 </div>
 
-                <div className="flex items-center gap-1.5 text-[12px]" style={{ color: 'var(--text-secondary)' }}>
-                  <Wifi size={13} style={{ color: 'var(--success)' }} />
-                  <span className="hidden sm:inline">Live</span>
+                <div className="flex items-center gap-1.5 text-[12px]" style={{ color: backendOnline ? 'var(--text-secondary)' : 'var(--text-tertiary)' }}>
+                  <Wifi size={13} style={{ color: backendOnline ? 'var(--success)' : 'var(--danger)' }} />
+                  <span className="hidden sm:inline">{backendOnline ? 'Live' : 'Offline'}</span>
                 </div>
 
                 <button

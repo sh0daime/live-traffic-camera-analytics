@@ -70,4 +70,7 @@ export const fetchSnapshots = (cameraId, limit = 50) =>
 export const fetchSystemHealth = () =>
   api.get('/system/health').then(r => r.data);
 
+export const triggerPrediction = () =>
+  api.post('/run-prediction').then(r => r.data);
+
 export default api;

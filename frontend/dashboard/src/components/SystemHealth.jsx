@@ -100,6 +100,8 @@ export default function SystemHealth() {
 
   const options = buildChartOptions({ plugins: { legend: { display: true } } });
 
+  const backendOk = health !== null;
+
   const lastObsAge = health?.last_observation_time
     ? Math.round((Date.now() - new Date(health.last_observation_time).getTime()) / 60000)
     : null;
@@ -126,21 +128,21 @@ export default function SystemHealth() {
           value={lastObsAge !== null ? `${lastObsAge}m ago` : '—'}
           sub={health?.last_observation_time ? formatDate(health.last_observation_time) : 'No data'}
           icon={Clock}
-          status={lastObsAge !== null && lastObsAge > 60 ? 'warn' : 'ok'}
+          status={!backendOk ? 'error' : (lastObsAge !== null && lastObsAge > 60 ? 'warn' : 'ok')}
         />
         <StatusCard
           title={<>Observations (24h) <InfoTooltip text="Total traffic observation records processed in the last 24 hours." /></>}
-          value={health?.total_observations_24h?.toLocaleString() || '0'}
-          sub="Total processed records"
+          value={backendOk ? (health?.total_observations_24h?.toLocaleString() || '0') : '—'}
+          sub={backendOk ? 'Total processed records' : 'Backend unreachable'}
           icon={Database}
-          status="ok"
+          status={!backendOk ? 'error' : 'ok'}
         />
         <StatusCard
           title={<>Spark Last Run <InfoTooltip text="When the prediction model was last trained and forecasts were generated." /></>}
           value={sparkAge !== null ? `${sparkAge}m ago` : '—'}
           sub={health?.spark_last_run ? formatDate(health.spark_last_run) : 'No predictions'}
           icon={BrainCircuit}
-          status={sparkAge !== null && sparkAge > 120 ? 'warn' : 'ok'}
+          status={!backendOk ? 'error' : (sparkAge !== null && sparkAge > 120 ? 'warn' : 'ok')}
         />
         <StatusCard
           title="DB Status"

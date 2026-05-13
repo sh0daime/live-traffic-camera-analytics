@@ -261,6 +261,27 @@ def health():
     return {"status": "ok", "timestamp": datetime.now(timezone.utc).isoformat()}
 
 
+@app.post("/api/run-prediction")
+def run_prediction():
+    import subprocess
+    check = subprocess.run(
+        ["kubectl", "get", "cronjob", "traffic-spark-prediction"],
+        capture_output=True, text=True
+    )
+    if check.returncode != 0:
+        return {"status": "error", "message": "Prediction CronJob not deployed. Enable it via start-all.bat [7] Schedule."}
+    result = subprocess.run(
+        ["kubectl", "create", "job", "manual-prediction", "--from=cronjob/traffic-spark-prediction"],
+        capture_output=True, text=True
+    )
+    if result.returncode == 0:
+        return {"status": "started", "message": "Prediction job created. Check System Health for updates."}
+    err = result.stderr.lower()
+    if "alreadyexists" in err or "already exists" in err:
+        return {"status": "exists", "message": "Job already exists. Wait for it to finish or delete it: kubectl delete job manual-prediction"}
+    return {"status": "error", "message": result.stderr.strip()}
+
+
 @app.get("/api/summary", response_model=List[SummaryItem])
 def api_summary(hours: int = 24):
     conn = get_db_conn()
