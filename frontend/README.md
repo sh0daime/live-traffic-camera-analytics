@@ -1,85 +1,164 @@
-# Frontend — Fresh Start Notes
+# TrafficOps Dashboard
 
-## What You See Is Intentional, Not a Bug
+Frontend + backend for the COMP4651 Group 3 traffic monitoring system. A real-time analytics dashboard that visualizes traffic camera observations, trends, predictions, and system health.
 
-When you run **[R] Fresh Start** in `start-all.bat`, the system performs a full reset: it stops all services, wipes the database, re-imports all 995 cameras from the XML feed, generates a new poller config, and redeploys the Kubernetes stack. What happens next is by design.
+## Features
 
----
+- **Overview** — Real-time traffic volume by region with adaptive status indicators, latency trends, and share distribution
+- **Trends** — Time-series charts with adaptive granularity (5min / 15min / 30min / 1h) based on selected time range
+- **Map** — Interactive Leaflet map showing active camera locations with color-coded traffic levels
+- **Predictions** — Spark-powered traffic forecasts with confidence intervals and backtesting metrics
+- **Raw Data** — Sortable, filterable observation table with CSV export, region/district filters, and image previews
+- **System Health** — Real-time service status, pod monitoring, and pipeline latency tracking
 
-## 1. Map Shows Only Active Cameras (Not All 995)
+## Tech Stack
 
-### What you see
-The **Camera Map** displays only cameras that have at least one observation. On a fresh start this is typically ~15 cameras, not all 995.
+| Layer | Technology |
+|-------|------------|
+| Frontend | React 19, Vite, React Router 7, Tailwind CSS 3 |
+| Charts | Chart.js 4, react-chartjs-2 |
+| Map | Leaflet, react-leaflet |
+| Icons | lucide-react |
+| Backend | FastAPI, Uvicorn, psycopg2 |
+| Database | PostgreSQL (K8s) |
+| Infrastructure | minikube, Kubernetes, OpenFaaS, MinIO |
 
-### Why this is intentional (Psychology / UX rationale)
+## Project Structure
 
-| Design Goal | Rationale |
-|---|---|
-| **Positive reinforcement** | Every visible marker is colorful (green/orange/red) and represents *live, actionable data*. Users feel the system is working. |
-| **Reduced cognitive load** | No dead markers force the user to wonder *"Why is this empty?"*. Every visible element provides value. |
-| **Expectation management** | A traffic map creates the expectation of *traffic data*. Gray dots violate that expectation and create a "system is broken" perception. |
-| **Sense of control** | Non-interactive gray dots are "dead affordances" — they look clickable but provide no value, reducing the user's feeling of control. |
-
-The map header shows **"X active cameras with live data · Y total in system"**, so users still understand the full coverage without the visual penalty of empty markers.
-
-### If you want to poll more cameras
-Edit `ingestion/cameras.generated.json` (or increase the sample size in `generate_camera_config.py`) and restart the poller.
-
----
-
-## 2. MinIO Snapshots Are Enabled by Default
-
-The OpenFaaS image pipeline has `SNAPSHOT_STORAGE_ENABLED: "true"` in `openfaas/stack.yaml`.
-
-Fresh Start deploys MinIO automatically. When the poller starts (`start-poller.bat`), it attempts to auto-redeploy the OpenFaaS function so the updated config takes effect.
-
-### If snapshots are still not working
-- Ensure `faas-cli` is installed so `start-poller.bat` can auto-redeploy.
-- Or redeploy manually:
-  ```bash
-  cd openfaas
-  faas-cli deploy -f stack.yaml
-  ```
-- Ensure MinIO is reachable inside the cluster (`traffic-minio.default.svc.cluster.local:9000`).
-
----
-
-## 3. Predictions Are Not Instant
-
-The Spark prediction job is deployed as a **CronJob** that runs every 5–10 minutes. It requires a minimum number of observation rows (default: 20) before it will train a model and generate predictions.
-
-### What to expect
-- After Fresh Start, the poller needs a few minutes to collect observations.
-- The first CronJob run may return `"insufficient training data"`.
-- Predictions will appear automatically once enough data is collected.
-
-### To trigger predictions manually (optional)
-The CronJob will run automatically. If you want to force an early run:
-```bash
-kubectl create job --from=cronjob/traffic-spark-prediction manual-prediction-$(date +%s)
 ```
-Or select option **[6] Run Prediction** in `start-all.bat`.
+frontend/
+├── backend/               # FastAPI backend
+│   ├── main.py            # API endpoints
+│   ├── requirements.txt   # Python deps
+│   ├── venv/              # Virtual environment
+│   ├── seed_fake_data.py  # Dev data generator
+│   └── clear_fake_data.py # Cleanup script
+├── dashboard/             # React SPA
+│   ├── src/
+│   │   ├── App.jsx        # Root layout + routing
+│   │   ├── api.js         # API client helpers
+│   │   ├── components/    # Page components
+│   │   │   ├── Dashboard.jsx
+│   │   │   ├── RegionChart.jsx
+│   │   │   ├── TrafficMap.jsx
+│   │   │   ├── Predictions.jsx
+│   │   │   ├── RawData.jsx
+│   │   │   ├── SystemHealth.jsx
+│   │   │   ├── InfoTooltip.jsx
+│   │   │   └── ErrorBoundary.jsx
+│   │   └── lib/
+│   │       └── utils.js   # Formatting, granularity helpers
+│   └── package.json
+├── start-dev.bat          # Start dev environment
+├── start-poller.bat       # Start camera poller
+├── stop-all.bat           # Stop all services
+└── README.md              # This file
+```
 
----
+## Prerequisites
 
-## Quick Troubleshooting
+- Windows 10/11 with PowerShell
+- Docker Desktop (running)
+- minikube
+- kubectl
+- Node.js 20+ and npm
+- Python 3.11+
+
+> The backend expects a Kubernetes cluster with PostgreSQL deployed. See the project root [`deploy/`](../deploy/) directory for K8s manifests.
+
+## Getting Started
+
+### 1. Install dependencies
+
+```bash
+# Backend
+cd backend
+python -m venv venv
+venv\Scripts\activate
+pip install -r requirements.txt
+
+# Frontend
+cd ../dashboard
+npm install
+```
+
+### 2. Start the development environment
+
+From the `frontend/` directory:
+
+```batch
+start-dev.bat
+```
+
+This launches four terminals:
+
+| # | Service | Local Endpoint | Notes |
+|---|---------|---------------|-------|
+| 1 | Postgres port-forward | `localhost:15432` | K8s → local |
+| 2 | MinIO port-forward | `localhost:9000` | Snapshots / images |
+| 3 | FastAPI backend | `http://127.0.0.1:8000` | Auto-reload enabled |
+| 4 | Vite dev server | `http://localhost:3000` | Hot module replacement |
+
+> `start-dev.bat` also auto-imports camera metadata from XML if the database is empty.
+
+### 3. Start ingesting real data (optional)
+
+```batch
+start-poller.bat
+```
+
+Polls live traffic camera images through the OpenFaaS image pipeline and stores observations in PostgreSQL. Defaults to ~15 cameras; edit `ingestion/generate_camera_config.py` to change the sample size.
+
+### 4. Stop everything
+
+```batch
+stop-all.bat
+```
+
+Closes all dev terminals and the poller. Prompts to stop minikube as well.
+
+## Available Scripts
+
+| Script | Purpose |
+|--------|---------|
+| `start-dev.bat` | Launch backend, frontend, and port-forwards |
+| `start-dev.bat --skip-checks` | Skip pre-flight checks (faster restart) |
+| `start-poller.bat` | Launch the camera poller for live data ingestion |
+| `stop-all.bat` | Stop all services |
+| `stop-all.bat --no-pause` | Stop without waiting for keypress |
+
+## API Endpoints (Backend)
+
+| Endpoint | Description |
+|----------|-------------|
+| `GET /api/cameras` | Camera list with optional `region`, `district`, `active_only` filters |
+| `GET /api/trends` | Aggregated traffic trends with configurable `granularity` |
+| `GET /api/latency-trend` | Pipeline latency over time |
+| `GET /api/raw-data` | Paginated observations with region/district filters |
+| `GET /api/raw-data/export` | CSV export |
+| `GET /api/predictions` | Spark-generated traffic predictions |
+| `GET /api/health` | System health status |
+| `GET /api/k8s-resources` | Kubernetes pod/resource status |
+
+All endpoints implement graceful degradation — missing tables or columns return empty arrays rather than crashing.
+
+## Key Frontend Behaviors
+
+- **Adaptive chart granularity** — Automatically switches bucket size (5min → 15min → 30min → 1h) based on the selected time range.
+- **Active-only map** — The map only displays cameras that have live observations to avoid visual clutter from inactive markers.
+- **Info tooltips** — Portal-based tooltips (`z-index: 9999`) on metrics and headers to explain calculations without clipping.
+- **Dark mode** — Tailwind dark mode styling throughout; colors are CSS custom properties for consistency.
+
+## Troubleshooting
 
 | Symptom | Likely Cause | Fix |
-|---|---|---|
-| Map shows very few markers | Only ~15 cameras are polled by default | Wait for poller, or expand `cameras.generated.json` |
-| Snapshots page is empty | OpenFaaS function not redeployed after config change | Restart poller (auto-redeploys), or run `faas-cli deploy` manually |
-| Predictions page is empty | Not enough observation rows yet | Wait 5–10 min for CronJob to auto-trigger |
+|---------|-------------|-----|
+| Dashboard is empty | No observations in DB | Run `start-poller.bat` or `backend/seed_fake_data.py` |
+| Map shows few markers | Only ~15 cameras polled by default | Wait for poller, or expand camera config sample size |
+| Snapshots not loading | MinIO port-forward not active | Ensure `[2] MinIO Port-forward` is running |
+| Predictions page empty | Spark CronJob needs ≥20 rows | Wait 5–10 min, or trigger manually via K8s |
+| Backend changes not picked up | Uvicorn auto-reload missed | Restart `[3] Backend (FastAPI)` terminal |
 
----
+## License
 
-## Architecture Recap
-
-```
-Poller (15 cameras)  ──►  PostgreSQL  ◄──  FastAPI Backend  ◄──  React Frontend
-                                 ▲
-                                 └──  Spark CronJob (predictions)
-                                 └──  OpenFaaS / YOLO (image pipeline)
-                                 └──  MinIO (snapshots)
-```
-
-All endpoints in `main.py` have **graceful degradation** — if a table, view, or column does not exist, the API returns empty arrays or sensible defaults instead of crashing.
+Course project for COMP4651, HKUST. For academic use only.
