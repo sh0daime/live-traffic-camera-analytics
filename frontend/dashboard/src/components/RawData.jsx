@@ -1,27 +1,60 @@
-import { useEffect, useState } from 'react';
-import { fetchRawData } from '../api';
-import { ChevronLeft, ChevronRight, Database, Filter, Eye, EyeOff, X } from 'lucide-react';
+import { useEffect, useState, useCallback } from 'react';
+import { useTimeContext } from '../App';
+import { fetchRawData, exportRawDataCsv, fetchRegions } from '../api';
+import { ChevronLeft, ChevronRight, Database, Filter, Eye, EyeOff, X, Download, ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react';
+import { formatDate } from '../lib/utils';
+
+const COLS = [
+  { key: 'image', label: 'Image', sortable: false },
+  { key: 'id', label: 'ID', sortable: true },
+  { key: 'camera_id', label: 'Camera', sortable: true },
+  { key: 'region', label: 'Region', sortable: true },
+  { key: 'captured_at', label: 'Captured', sortable: true },
+  { key: 'total_vehicle_count', label: 'Total', sortable: true },
+  { key: 'car_count', label: 'Car', sortable: true },
+  { key: 'bus_count', label: 'Bus', sortable: true },
+  { key: 'truck_count', label: 'Truck', sortable: true },
+  { key: 'model_latency_ms', label: 'YOLO(ms)', sortable: true },
+  { key: 'db_latency_ms', label: 'DB(ms)', sortable: true },
+  { key: 'snapshot_stored', label: 'Snapshot', sortable: true },
+];
 
 export default function RawData() {
+  const { hours } = useTimeContext();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [offset, setOffset] = useState(0);
   const [limit] = useState(25);
   const [cameraFilter, setCameraFilter] = useState('');
+  const [regionFilter, setRegionFilter] = useState('');
+  const [startTime, setStartTime] = useState('');
+  const [endTime, setEndTime] = useState('');
   const [expandedId, setExpandedId] = useState(null);
   const [previewUrl, setPreviewUrl] = useState(null);
+  const [regions, setRegions] = useState([]);
+  const [sortKey, setSortKey] = useState('captured_at');
+  const [sortDir, setSortDir] = useState('desc');
 
-  const load = () => {
+  useEffect(() => {
+    fetchRegions().then(setRegions).catch(console.error);
+  }, []);
+
+  const load = useCallback(() => {
     setLoading(true);
-    fetchRawData(cameraFilter || null, limit, offset)
+    const params = { limit, offset };
+    if (cameraFilter) params.camera_id = cameraFilter;
+    if (regionFilter) params.region = regionFilter;
+    if (startTime) params.start_time = new Date(startTime).toISOString();
+    if (endTime) params.end_time = new Date(endTime).toISOString();
+    fetchRawData(params)
       .then(data => setRows(data))
       .catch(console.error)
       .finally(() => setLoading(false));
-  };
+  }, [offset, limit, cameraFilter, regionFilter, startTime, endTime]);
 
   useEffect(() => {
     load();
-  }, [offset, cameraFilter]);
+  }, [load]);
 
   const handleFilter = (e) => {
     e.preventDefault();
@@ -29,42 +62,108 @@ export default function RawData() {
     load();
   };
 
-  const cols = [
-    { key: 'image', label: 'Image', w: 'w-20' },
-    { key: 'id', label: 'ID', w: 'w-16' },
-    { key: 'camera_id', label: 'Camera', w: 'w-28' },
-    { key: 'region', label: 'Region', w: 'w-24' },
-    { key: 'captured_at', label: 'Captured', w: 'w-40' },
-    { key: 'total_vehicle_count', label: 'Total', w: 'w-16' },
-    { key: 'car_count', label: 'Car', w: 'w-12' },
-    { key: 'bus_count', label: 'Bus', w: 'w-12' },
-    { key: 'truck_count', label: 'Truck', w: 'w-14' },
-    { key: 'model_latency_ms', label: 'YOLO(ms)', w: 'w-20' },
-    { key: 'db_latency_ms', label: 'DB(ms)', w: 'w-16' },
-  ];
+  const handleExport = async () => {
+    const params = {};
+    if (cameraFilter) params.camera_id = cameraFilter;
+    if (regionFilter) params.region = regionFilter;
+    if (startTime) params.start_time = new Date(startTime).toISOString();
+    if (endTime) params.end_time = new Date(endTime).toISOString();
+    const blob = await exportRawDataCsv(params);
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'traffic_observations.csv';
+    a.click();
+    window.URL.revokeObjectURL(url);
+  };
+
+  const handleSort = (key) => {
+    if (!COLS.find(c => c.key === key)?.sortable) return;
+    if (sortKey === key) {
+      setSortDir(d => d === 'asc' ? 'desc' : 'asc');
+    } else {
+      setSortKey(key);
+      setSortDir('desc');
+    }
+  };
+
+  const sortedRows = [...rows].sort((a, b) => {
+    const av = a[sortKey];
+    const bv = b[sortKey];
+    if (av == null && bv == null) return 0;
+    if (av == null) return sortDir === 'asc' ? -1 : 1;
+    if (bv == null) return sortDir === 'asc' ? 1 : -1;
+    if (typeof av === 'number' && typeof bv === 'number') {
+      return sortDir === 'asc' ? av - bv : bv - av;
+    }
+    return sortDir === 'asc' ? String(av).localeCompare(String(bv)) : String(bv).localeCompare(String(av));
+  });
+
+  const SortIcon = ({ colKey }) => {
+    if (sortKey !== colKey) return <ArrowUpDown size={11} className="opacity-30" />;
+    return sortDir === 'asc' ? <ArrowUp size={11} /> : <ArrowDown size={11} />;
+  };
 
   return (
     <div className="space-y-4">
       {/* Header */}
-      <div className="bg-white border border-gray-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div className="flex items-center space-x-2">
-          <Database size={18} className="text-orange-500" />
-          <h3 className="text-sm font-semibold text-gray-900">Raw Observations</h3>
-          <span className="text-xs text-gray-400">from PostgreSQL traffic_observations</span>
+      <div className="rounded-xl border p-4 flex flex-col gap-3"
+        style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Database size={18} style={{ color: 'var(--accent)' }} />
+            <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Raw Observations</h3>
+            <span className="text-xs" style={{ color: 'var(--text-tertiary)' }}>from PostgreSQL</span>
+          </div>
+          <button
+            onClick={handleExport}
+            className="flex items-center gap-1.5 text-[12px] font-semibold px-3 py-1.5 rounded-lg transition-colors"
+            style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
+          >
+            <Download size={13} />
+            Export CSV
+          </button>
         </div>
 
-        <form onSubmit={handleFilter} className="flex items-center space-x-2">
-          <Filter size={14} className="text-gray-400" />
+        <form onSubmit={handleFilter} className="flex flex-wrap items-end gap-2">
+          <div className="flex items-center gap-1.5">
+            <Filter size={13} style={{ color: 'var(--text-tertiary)' }} />
+            <input
+              type="text"
+              placeholder="Camera ID..."
+              value={cameraFilter}
+              onChange={e => setCameraFilter(e.target.value)}
+              className="text-sm border rounded-lg px-3 py-1.5 w-40 focus:outline-none focus:ring-2 focus:ring-orange-500/20"
+              style={{ background: 'var(--bg-base)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+            />
+          </div>
+          <select
+            value={regionFilter}
+            onChange={e => setRegionFilter(e.target.value)}
+            className="text-sm border rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-orange-500/20"
+            style={{ background: 'var(--bg-base)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+          >
+            <option value="">All regions</option>
+            {regions.map(r => <option key={r} value={r}>{r}</option>)}
+          </select>
           <input
-            type="text"
-            placeholder="Filter by camera_id..."
-            value={cameraFilter}
-            onChange={e => setCameraFilter(e.target.value)}
-            className="text-sm border border-gray-200 rounded-lg px-3 py-1.5 w-48 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
+            type="datetime-local"
+            value={startTime}
+            onChange={e => setStartTime(e.target.value)}
+            className="text-sm border rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-orange-500/20"
+            style={{ background: 'var(--bg-base)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+          />
+          <input
+            type="datetime-local"
+            value={endTime}
+            onChange={e => setEndTime(e.target.value)}
+            className="text-sm border rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-orange-500/20"
+            style={{ background: 'var(--bg-base)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
           />
           <button
             type="submit"
-            className="text-sm bg-orange-500 text-white px-3 py-1.5 rounded-lg hover:bg-orange-600 transition"
+            className="text-sm px-3 py-1.5 rounded-lg font-medium transition-colors"
+            style={{ background: 'var(--accent)', color: '#fff' }}
           >
             Filter
           </button>
@@ -72,64 +171,81 @@ export default function RawData() {
       </div>
 
       {/* Table */}
-      <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
+      <div className="rounded-xl border overflow-hidden"
+        style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
         {loading ? (
-          <div className="p-8 text-center text-gray-400">Loading...</div>
+          <div className="p-8 text-center" style={{ color: 'var(--text-tertiary)' }}>Loading...</div>
         ) : rows.length === 0 ? (
-          <div className="p-8 text-center text-gray-400">No data found.</div>
+          <div className="p-8 text-center" style={{ color: 'var(--text-tertiary)' }}>No data found.</div>
         ) : (
           <>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="border-b border-gray-100 bg-gray-50">
-                    <th className="px-4 py-2 text-gray-500 font-medium w-8"></th>
-                    {cols.map(c => (
-                      <th key={c.key} className={`px-3 py-2 text-gray-500 font-medium ${c.w}`}>
-                        {c.label}
+                  <tr style={{ background: 'var(--bg-base)' }}>
+                    <th className="px-4 py-2 font-medium w-8" style={{ color: 'var(--text-tertiary)' }}></th>
+                    {COLS.map(c => (
+                      <th
+                        key={c.key}
+                        className={`px-3 py-2 font-medium ${c.sortable ? 'cursor-pointer select-none' : ''}`}
+                        style={{ color: 'var(--text-tertiary)' }}
+                        onClick={() => handleSort(c.key)}
+                      >
+                        <div className="flex items-center gap-1">
+                          {c.label}
+                          {c.sortable && <SortIcon colKey={c.key} />}
+                        </div>
                       </th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map(row => (
+                  {sortedRows.map(row => (
                     <>
                       <tr
                         key={row.id}
-                        className="border-b border-gray-50 hover:bg-gray-50 transition cursor-pointer"
+                        className="border-t transition-colors cursor-pointer"
+                        style={{ borderColor: 'var(--border-subtle)' }}
                         onClick={() => setExpandedId(expandedId === row.id ? null : row.id)}
+                        onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-base)'}
+                        onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
                       >
                         <td className="px-4 py-2">
                           {expandedId === row.id ? (
-                            <EyeOff size={14} className="text-orange-500" />
+                            <EyeOff size={14} style={{ color: 'var(--accent)' }} />
                           ) : (
-                            <Eye size={14} className="text-gray-400" />
+                            <Eye size={14} style={{ color: 'var(--text-tertiary)' }} />
                           )}
                         </td>
-                        {cols.map(c => (
-                          <td key={c.key} className="px-3 py-2 text-gray-700 font-mono">
+                        {COLS.map(c => (
+                          <td key={c.key} className="px-3 py-2 font-mono" style={{ color: 'var(--text-secondary)' }}>
                             {c.key === 'image' ? (
                               row.image_url ? (
                                 <img
                                   src={row.image_url}
                                   alt={row.camera_id}
-                                  className="w-16 h-10 object-cover rounded border border-gray-200 hover:border-orange-400 transition"
+                                  className="w-16 h-10 object-cover rounded border hover:border-orange-400 transition"
+                                  style={{ borderColor: 'var(--border-subtle)' }}
                                   loading="lazy"
                                   onClick={e => { e.stopPropagation(); setPreviewUrl(row.image_url); }}
                                 />
                               ) : (
-                                <span className="text-gray-300">—</span>
+                                <span style={{ color: 'var(--text-tertiary)' }}>—</span>
                               )
                             ) : c.key === 'captured_at'
-                              ? row[c.key]?.replace('T', ' ').slice(0, 19)
-                              : row[c.key] ?? '-'}
+                              ? formatDate(row[c.key])
+                              : c.key === 'snapshot_stored'
+                                ? row.snapshot_stored ? 'Yes' : 'No'
+                                : row[c.key] ?? '-'}
                           </td>
                         ))}
                       </tr>
                       {expandedId === row.id && (
                         <tr>
-                          <td colSpan={cols.length + 1} className="px-4 py-3 bg-gray-50">
-                            <pre className="text-xs text-gray-600 font-mono overflow-x-auto bg-white border border-gray-200 rounded-lg p-3">
+                          <td colSpan={COLS.length + 1} className="px-4 py-3"
+                            style={{ background: 'var(--bg-base)' }}>
+                            <pre className="text-xs font-mono overflow-x-auto rounded-lg p-3 border"
+                              style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}>
                               {JSON.stringify(row, null, 2)}
                             </pre>
                           </td>
@@ -142,22 +258,29 @@ export default function RawData() {
             </div>
 
             {/* Pagination */}
-            <div className="px-4 py-3 border-t border-gray-100 flex items-center justify-between">
+            <div className="px-4 py-3 border-t flex items-center justify-between"
+              style={{ borderColor: 'var(--border-subtle)' }}>
               <button
                 onClick={() => setOffset(Math.max(0, offset - limit))}
                 disabled={offset === 0}
-                className="flex items-center space-x-1 text-sm text-gray-600 hover:text-gray-900 disabled:text-gray-300 disabled:cursor-not-allowed px-3 py-1.5 rounded-lg hover:bg-gray-50 transition"
+                className="flex items-center gap-1 text-sm px-3 py-1.5 rounded-lg transition disabled:opacity-40"
+                style={{ color: 'var(--text-secondary)' }}
+                onMouseEnter={e => { if (offset > 0) e.currentTarget.style.background = 'var(--bg-base)'; }}
+                onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
               >
                 <ChevronLeft size={16} />
                 <span>Prev</span>
               </button>
-              <span className="text-sm text-gray-500">
+              <span className="text-sm" style={{ color: 'var(--text-tertiary)' }}>
                 Offset {offset} · Limit {limit}
               </span>
               <button
                 onClick={() => setOffset(offset + limit)}
                 disabled={rows.length < limit}
-                className="flex items-center space-x-1 text-sm text-gray-600 hover:text-gray-900 disabled:text-gray-300 disabled:cursor-not-allowed px-3 py-1.5 rounded-lg hover:bg-gray-50 transition"
+                className="flex items-center gap-1 text-sm px-3 py-1.5 rounded-lg transition disabled:opacity-40"
+                style={{ color: 'var(--text-secondary)' }}
+                onMouseEnter={e => { if (rows.length >= limit) e.currentTarget.style.background = 'var(--bg-base)'; }}
+                onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
               >
                 <span>Next</span>
                 <ChevronRight size={16} />
@@ -170,7 +293,8 @@ export default function RawData() {
       {/* Image preview modal */}
       {previewUrl && (
         <div
-          className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ background: 'rgba(0,0,0,0.7)' }}
           onClick={() => setPreviewUrl(null)}
         >
           <div className="relative max-w-4xl max-h-[90vh]">
