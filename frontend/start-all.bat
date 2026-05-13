@@ -84,7 +84,7 @@ start "Poller Mode" cmd /k "cd /d %~dp0 && start-poller.bat"
 echo [OK] Poller Mode launched in new window.
 echo.
 echo   OpenFaaS : http://localhost:8080
-echo   Note     : The poller terminal will ask to clear fake data.
+echo   Note     : Auto-clears fake data on start (--auto).
 echo.
 pause
 goto menu
