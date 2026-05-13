@@ -73,4 +73,7 @@ export const fetchSystemHealth = () =>
 export const triggerPrediction = () =>
   api.post('/run-prediction').then(r => r.data);
 
+export const fetchPredictionStatus = () =>
+  api.get('/run-prediction/status').then(r => r.data);
+
 export default api;

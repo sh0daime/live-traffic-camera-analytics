@@ -275,11 +275,30 @@ def run_prediction():
         capture_output=True, text=True
     )
     if result.returncode == 0:
-        return {"status": "started", "message": "Prediction job created. Check System Health for updates."}
+        return {"status": "started", "message": "Prediction job started. It typically takes 2-3 minutes to complete."}
     err = result.stderr.lower()
     if "alreadyexists" in err or "already exists" in err:
-        return {"status": "exists", "message": "Job already exists. Wait for it to finish or delete it: kubectl delete job manual-prediction"}
+        return {"status": "exists", "message": "A prediction job is already running. Please wait for it to finish."}
     return {"status": "error", "message": result.stderr.strip()}
+
+
+@app.get("/api/run-prediction/status")
+def run_prediction_status():
+    import subprocess
+    result = subprocess.run(
+        ["kubectl", "get", "job", "manual-prediction", "-o", "jsonpath={.status.succeeded} {.status.failed}"],
+        capture_output=True, text=True
+    )
+    if result.returncode != 0:
+        return {"status": "not_found"}
+    out = result.stdout.strip().split()
+    succeeded = out[0] if len(out) > 0 else ""
+    failed = out[1] if len(out) > 1 else ""
+    if failed and int(failed) > 0:
+        return {"status": "failed"}
+    if succeeded and int(succeeded) > 0:
+        return {"status": "completed"}
+    return {"status": "running"}
 
 
 @app.get("/api/summary", response_model=List[SummaryItem])

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTimeContext } from '../App';
-import { fetchPredictions, fetchModelMetrics, fetchBacktests, triggerPrediction } from '../api';
+import { fetchPredictions, fetchModelMetrics, fetchBacktests, triggerPrediction, fetchPredictionStatus } from '../api';
 import { Line, Bar } from 'react-chartjs-2';
 import {
   Chart as ChartJS, CategoryScale, LinearScale, PointElement,
@@ -49,6 +49,7 @@ export default function Predictions() {
   const [modelFilter, setModelFilter] = useState('');
   const [triggering, setTriggering] = useState(false);
   const [triggerMsg, setTriggerMsg] = useState(null);
+  const [jobStatus, setJobStatus] = useState(null);
 
   const handleTrigger = async () => {
     setTriggering(true);
@@ -56,12 +57,46 @@ export default function Predictions() {
     try {
       const data = await triggerPrediction();
       setTriggerMsg({ type: data.status === 'started' ? 'success' : 'warn', text: data.message });
+      if (data.status === 'started') {
+        setJobStatus('running');
+      }
     } catch (err) {
       setTriggerMsg({ type: 'error', text: err.response?.data?.message || 'Failed to trigger prediction. Is the backend running?' });
     } finally {
       setTriggering(false);
     }
   };
+
+  useEffect(() => {
+    if (jobStatus !== 'running') return;
+    const poll = async () => {
+      try {
+        const s = await fetchPredictionStatus();
+        setJobStatus(s.status);
+        if (s.status === 'completed') {
+          setTriggerMsg({ type: 'success', text: 'Prediction job completed! Refreshing data...' });
+          // Refresh predictions
+          const [p, m, b] = await Promise.all([
+            fetchPredictions(null, 200),
+            fetchModelMetrics(),
+            fetchBacktests({ limit: 500 }),
+          ]);
+          setPredictions(p);
+          setMetrics(m);
+          setBacktests(b);
+          setTriggerMsg({ type: 'success', text: 'Predictions updated.' });
+        }
+        if (s.status === 'failed') {
+          setTriggerMsg({ type: 'error', text: 'Prediction job failed. Check Spark logs for details.' });
+        }
+      } catch {
+        // ignore polling errors
+      }
+    };
+    poll();
+    const id = setInterval(poll, 5000);
+    return () => clearInterval(id);
+  }, [jobStatus]);
 
   useEffect(() => {
     setLoading(true);
@@ -185,6 +220,14 @@ export default function Predictions() {
           }}>
           {triggerMsg.type === 'success' ? <CheckCircle2 size={14} /> : triggerMsg.type === 'warn' ? <AlertTriangle size={14} /> : <XCircle size={14} />}
           {triggerMsg.text}
+        </div>
+      )}
+
+      {jobStatus === 'running' && (
+        <div className="flex items-center gap-2 text-[12px] px-3 py-2 rounded-lg"
+          style={{ background: 'rgba(59,130,246,0.1)', color: '#3b82f6' }}>
+          <div className="w-3 h-3 border-2 rounded-full animate-spin" style={{ borderColor: '#3b82f6', borderTopColor: 'transparent' }} />
+          Prediction job is running… checking every 5 seconds.
         </div>
       )}
 
