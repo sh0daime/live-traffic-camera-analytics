@@ -28,7 +28,7 @@ echo.
 
 REM --- Check / Start minikube ---
 echo [Check] Verifying minikube status...
-minikube status | findstr "Running" >nul 2>&1
+minikube status 2>nul | findstr "host: Running" >nul 2>&1
 if !ERRORLEVEL! NEQ 0 (
     echo [Check] minikube is not running. Starting now...
     echo          This may take 30-60 seconds on first boot.
@@ -40,8 +40,23 @@ if !ERRORLEVEL! NEQ 0 (
     )
     echo [OK] minikube started.
 ) else (
-    echo [OK] minikube is already running.
+    minikube status 2>nul | findstr "apiserver: Running" >nul 2>&1
+    if !ERRORLEVEL! NEQ 0 (
+        echo [WARN] minikube host is running but API server is stopped.
+        echo [Action] Restarting minikube...
+        minikube start
+        if !ERRORLEVEL! NEQ 0 (
+            echo [ERROR] Failed to restart minikube.
+            pause
+            exit /b 1
+        )
+        echo [OK] minikube restarted.
+    ) else (
+        echo [OK] minikube is running.
+    )
 )
+echo [Check] Ensuring kubectl context is up-to-date...
+minikube update-context >nul 2>&1
 echo.
 
 set SCRIPT_DIR=%~dp0
