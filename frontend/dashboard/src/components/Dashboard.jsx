@@ -7,7 +7,7 @@ import {
   Users, BarChart2, Activity, Clock, AlertTriangle,
   Camera, Zap, HardDrive, TrendingUp, TrendingDown
 } from 'lucide-react';
-import { trafficLabel, formatDate, buildChartOptions } from '../lib/utils';
+import { trafficLabel, formatDate, buildChartOptions, getRecommendedGranularity } from '../lib/utils';
 
 /* ── Animated counter ── */
 function useCountUp(target, duration = 900) {
@@ -85,7 +85,7 @@ export default function Dashboard() {
     Promise.all([
       fetchSummary(hours),
       fetchBusiestCameras(8),
-      fetchLatencyTrend(Math.min(hours, 48)),
+      fetchLatencyTrend(Math.min(hours, 48), getRecommendedGranularity(Math.min(hours, 48))),
     ])
       .then(([s, b, l]) => {
         setData(s);

@@ -45,6 +45,17 @@ DB_CONFIG = {
 }
 
 
+def _time_bucket_sql(granularity: str, col: str = "captured_at", alias: str = "time_bucket") -> str:
+    """Return a PostgreSQL time-bucketing expression for the given granularity."""
+    if granularity == "5min":
+        return f"date_trunc('hour', {col}) + interval '5 min' * (extract(minute from {col})::int / 5) as {alias}"
+    if granularity == "15min":
+        return f"date_trunc('hour', {col}) + interval '15 min' * (extract(minute from {col})::int / 15) as {alias}"
+    if granularity == "30min":
+        return f"date_trunc('hour', {col}) + interval '30 min' * (extract(minute from {col})::int / 30) as {alias}"
+    return f"date_trunc('hour', {col}) as {alias}"
+
+
 def get_db_conn():
     try:
         return psycopg2.connect(**DB_CONFIG)
@@ -506,11 +517,12 @@ def api_camera_predictions_vs_actual(camera_id: str, limit: int = 100):
 
 
 @app.get("/api/trends", response_model=List[TrendPoint])
-def api_trends(region: Optional[str] = None, hours: int = 24):
+def api_trends(region: Optional[str] = None, hours: int = 24, granularity: str = "1h"):
     conn = get_db_conn()
     cur = conn.cursor()
-    sql = """
-        SELECT DATE_TRUNC('hour', captured_at) as hr,
+    bucket_sql = _time_bucket_sql(granularity, alias="hr")
+    sql = f"""
+        SELECT {bucket_sql},
                region,
                SUM(total_vehicle_count) as total
         FROM traffic_observations
@@ -789,12 +801,13 @@ def api_busiest_cameras(limit: int = 10):
 
 
 @app.get("/api/latency-trend", response_model=List[LatencyTrendItem])
-def api_latency_trend(hours: int = 24):
+def api_latency_trend(hours: int = 24, granularity: str = "1h"):
     conn = get_db_conn()
     cur = conn.cursor()
+    bucket_sql = _time_bucket_sql(granularity, alias="time_bucket")
     cur.execute(
-        """
-        SELECT date_trunc('hour', captured_at) as time_bucket,
+        f"""
+        SELECT {bucket_sql},
                AVG(model_latency_ms) as avg_model_latency_ms,
                AVG(function_latency_ms) as avg_function_latency_ms,
                AVG(db_latency_ms) as avg_db_latency_ms,

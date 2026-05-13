@@ -25,8 +25,8 @@ export const fetchRegions = () =>
 export const fetchDistricts = (region) =>
   api.get('/districts', { params: region ? { region } : {} }).then(r => r.data);
 
-export const fetchTrends = (region, hours = 24) =>
-  api.get('/trends', { params: { region, hours } }).then(r => r.data);
+export const fetchTrends = (region, hours = 24, granularity = '1h') =>
+  api.get('/trends', { params: { region, hours, granularity } }).then(r => r.data);
 
 export const fetchCameraDetail = (cameraId, hours = 24) =>
   api.get(`/camera/${cameraId}`, { params: { hours } }).then(r => r.data);
@@ -58,8 +58,8 @@ export const fetchModelMetrics = () =>
 export const fetchBusiestCameras = (limit = 10) =>
   api.get('/busiest-cameras', { params: { limit } }).then(r => r.data);
 
-export const fetchLatencyTrend = (hours = 24) =>
-  api.get('/latency-trend', { params: { hours } }).then(r => r.data);
+export const fetchLatencyTrend = (hours = 24, granularity = '1h') =>
+  api.get('/latency-trend', { params: { hours, granularity } }).then(r => r.data);
 
 export const fetchBacktests = (params) =>
   api.get('/backtests', { params }).then(r => r.data);

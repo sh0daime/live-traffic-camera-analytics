@@ -1,3 +1,10 @@
+export function getRecommendedGranularity(hours) {
+  if (hours <= 6)  return '5min';
+  if (hours <= 12) return '15min';
+  if (hours <= 24) return '30min';
+  return '1h';
+}
+
 export function trafficColor(count) {
   if (!count && count !== 0) return '#64748b';
   if (count > 150) return '#dc2626';

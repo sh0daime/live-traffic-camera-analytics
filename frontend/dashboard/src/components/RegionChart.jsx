@@ -7,7 +7,7 @@ import {
 import { Line } from 'react-chartjs-2';
 import { fetchTrends, fetchSummary } from '../api';
 import { TrendingUp } from 'lucide-react';
-import { buildChartOptions } from '../lib/utils';
+import { buildChartOptions, getRecommendedGranularity } from '../lib/utils';
 
 ChartJS.register(
   CategoryScale, LinearScale, PointElement,
@@ -30,13 +30,15 @@ export default function RegionChart() {
     fetchSummary(24).then(data => setRegions(data.map(d => d.region)));
   }, []);
 
+  const granularity = getRecommendedGranularity(hours);
+
   useEffect(() => {
     setLoading(true);
-    fetchTrends(region, hours)
+    fetchTrends(region, hours, granularity)
       .then(data => setTrends(data))
       .catch(console.error)
       .finally(() => setLoading(false));
-  }, [region, hours]);
+  }, [region, hours, granularity]);
 
   const allRegions = [...new Set(trends.map(d => d.region))];
   const hours_list = [...new Set(trends.map(d => d.hour))].sort();
@@ -91,7 +93,9 @@ export default function RegionChart() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
         <div>
           <h1 className="text-[20px] font-semibold" style={{ color: 'var(--text-primary)' }}>Traffic Trends</h1>
-          <p className="text-[13px] mt-0.5" style={{ color: 'var(--text-tertiary)' }}>Hourly vehicle counts by region</p>
+          <p className="text-[13px] mt-0.5" style={{ color: 'var(--text-tertiary)' }}>
+            {granularity === '5min' ? '5-minute' : granularity === '15min' ? '15-minute' : granularity === '30min' ? '30-minute' : 'Hourly'} vehicle counts by region
+          </p>
         </div>
       </div>
 
