@@ -64,7 +64,11 @@ def get_db_conn():
 
 
 def _fmt(dt):
-    return dt.isoformat() if dt else None
+    if not dt:
+        return None
+    if isinstance(dt, str):
+        return dt
+    return dt.isoformat()
 
 
 # ===== Pydantic Models =====
@@ -569,6 +573,7 @@ def api_trends(region: Optional[str] = None, hours: int = 24, granularity: str =
 def api_raw_data(
     camera_id: Optional[str] = None,
     region: Optional[str] = None,
+    district: Optional[str] = None,
     start_time: Optional[str] = None,
     end_time: Optional[str] = None,
     limit: int = 50,
@@ -578,26 +583,29 @@ def api_raw_data(
     cur = conn.cursor()
 
     def _fetch(use_snapshot_cols=True):
-        cols = "id, camera_id, camera_name, region, image_url, captured_at, processed_at, total_vehicle_count, car_count, motorcycle_count, bus_count, truck_count, model_latency_ms, function_latency_ms, db_latency_ms, confidence_threshold, raw_detection_count"
+        cols = "o.id, o.camera_id, o.camera_name, o.region, c.district, o.image_url, o.captured_at, o.processed_at, o.total_vehicle_count, o.car_count, o.motorcycle_count, o.bus_count, o.truck_count, o.model_latency_ms, o.function_latency_ms, o.db_latency_ms, o.confidence_threshold, o.raw_detection_count"
         if use_snapshot_cols:
-            cols += ", snapshot_stored, snapshot_url, created_at"
+            cols += ", o.snapshot_stored, o.snapshot_url, o.created_at"
         else:
-            cols += ", created_at"
-        sql = f"SELECT {cols} FROM traffic_observations WHERE 1=1"
+            cols += ", o.created_at"
+        sql = f"SELECT {cols} FROM traffic_observations o LEFT JOIN traffic_cameras c ON o.camera_id = c.camera_id WHERE 1=1"
         params = []
         if camera_id:
-            sql += " AND camera_id = %s"
+            sql += " AND o.camera_id = %s"
             params.append(camera_id)
         if region:
-            sql += " AND region = %s"
+            sql += " AND o.region = %s"
             params.append(region)
+        if district:
+            sql += " AND c.district = %s"
+            params.append(district)
         if start_time:
-            sql += " AND captured_at >= %s"
+            sql += " AND o.captured_at >= %s"
             params.append(start_time)
         if end_time:
-            sql += " AND captured_at <= %s"
+            sql += " AND o.captured_at <= %s"
             params.append(end_time)
-        sql += " ORDER BY captured_at DESC LIMIT %s OFFSET %s"
+        sql += " ORDER BY o.captured_at DESC LIMIT %s OFFSET %s"
         params.extend([limit, offset])
         cur.execute(sql, params)
         return cur.fetchall()
@@ -618,24 +626,25 @@ def api_raw_data(
             "camera_id": r[1],
             "camera_name": r[2],
             "region": r[3],
-            "image_url": r[4],
-            "captured_at": _fmt(r[5]),
-            "processed_at": _fmt(r[6]),
-            "total_vehicle_count": r[7],
-            "car_count": r[8],
-            "motorcycle_count": r[9],
-            "bus_count": r[10],
-            "truck_count": r[11],
-            "model_latency_ms": r[12],
-            "function_latency_ms": r[13],
-            "db_latency_ms": r[14],
-            "confidence_threshold": r[15],
-            "raw_detection_count": r[16],
+            "district": r[4],
+            "image_url": r[5],
+            "captured_at": _fmt(r[6]),
+            "processed_at": _fmt(r[7]),
+            "total_vehicle_count": r[8],
+            "car_count": r[9],
+            "motorcycle_count": r[10],
+            "bus_count": r[11],
+            "truck_count": r[12],
+            "model_latency_ms": r[13],
+            "function_latency_ms": r[14],
+            "db_latency_ms": r[15],
+            "confidence_threshold": r[16],
+            "raw_detection_count": r[17],
         }
         if use_snapshot:
-            base.update({"snapshot_stored": r[17], "snapshot_url": r[18], "created_at": _fmt(r[19])})
+            base.update({"snapshot_stored": r[18], "snapshot_url": r[19], "created_at": _fmt(r[20])})
         else:
-            base.update({"snapshot_stored": False, "snapshot_url": None, "created_at": _fmt(r[17])})
+            base.update({"snapshot_stored": False, "snapshot_url": None, "created_at": _fmt(r[18])})
         return base
 
     return [_build(r) for r in rows]
@@ -645,30 +654,34 @@ def api_raw_data(
 def api_raw_data_export(
     camera_id: Optional[str] = None,
     region: Optional[str] = None,
+    district: Optional[str] = None,
     start_time: Optional[str] = None,
     end_time: Optional[str] = None,
 ):
     conn = get_db_conn()
     cur = conn.cursor()
     def _fetch_export(use_snapshot_cols=True):
-        cols = "id, camera_id, camera_name, region, captured_at, total_vehicle_count, car_count, motorcycle_count, bus_count, truck_count, model_latency_ms, function_latency_ms, db_latency_ms"
+        cols = "o.id, o.camera_id, o.camera_name, o.region, c.district, o.captured_at, o.total_vehicle_count, o.car_count, o.motorcycle_count, o.bus_count, o.truck_count, o.model_latency_ms, o.function_latency_ms, o.db_latency_ms"
         if use_snapshot_cols:
-            cols += ", snapshot_stored, raw_detection_count"
-        sql = f"SELECT {cols} FROM traffic_observations WHERE 1=1"
+            cols += ", o.snapshot_stored, o.raw_detection_count"
+        sql = f"SELECT {cols} FROM traffic_observations o LEFT JOIN traffic_cameras c ON o.camera_id = c.camera_id WHERE 1=1"
         params = []
         if camera_id:
-            sql += " AND camera_id = %s"
+            sql += " AND o.camera_id = %s"
             params.append(camera_id)
         if region:
-            sql += " AND region = %s"
+            sql += " AND o.region = %s"
             params.append(region)
+        if district:
+            sql += " AND c.district = %s"
+            params.append(district)
         if start_time:
-            sql += " AND captured_at >= %s"
+            sql += " AND o.captured_at >= %s"
             params.append(start_time)
         if end_time:
-            sql += " AND captured_at <= %s"
+            sql += " AND o.captured_at <= %s"
             params.append(end_time)
-        sql += " ORDER BY captured_at DESC LIMIT 10000"
+        sql += " ORDER BY o.captured_at DESC LIMIT 10000"
         cur.execute(sql, params)
         return cur.fetchall()
 

@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useTimeContext } from '../App';
-import { fetchRawData, exportRawDataCsv, fetchRegions } from '../api';
+import { fetchRawData, exportRawDataCsv, fetchRegions, fetchDistricts } from '../api';
 import { ChevronLeft, ChevronRight, Database, Filter, Eye, EyeOff, X, Download, ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react';
 import { formatDate } from '../lib/utils';
 
@@ -27,6 +27,8 @@ export default function RawData() {
   const [limit] = useState(25);
   const [cameraFilter, setCameraFilter] = useState('');
   const [regionFilter, setRegionFilter] = useState('');
+  const [districtFilter, setDistrictFilter] = useState('');
+  const [districts, setDistricts] = useState([]);
   const [startTime, setStartTime] = useState('');
   const [endTime, setEndTime] = useState('');
   const [expandedId, setExpandedId] = useState(null);
@@ -39,18 +41,24 @@ export default function RawData() {
     fetchRegions().then(setRegions).catch(console.error);
   }, []);
 
+  useEffect(() => {
+    fetchDistricts(regionFilter || undefined).then(setDistricts).catch(console.error);
+    setDistrictFilter('');
+  }, [regionFilter]);
+
   const load = useCallback(() => {
     setLoading(true);
     const params = { limit, offset };
     if (cameraFilter) params.camera_id = cameraFilter;
     if (regionFilter) params.region = regionFilter;
+    if (districtFilter) params.district = districtFilter;
     if (startTime) params.start_time = new Date(startTime).toISOString();
     if (endTime) params.end_time = new Date(endTime).toISOString();
     fetchRawData(params)
       .then(data => setRows(data))
       .catch(console.error)
       .finally(() => setLoading(false));
-  }, [offset, limit, cameraFilter, regionFilter, startTime, endTime]);
+  }, [offset, limit, cameraFilter, regionFilter, districtFilter, startTime, endTime]);
 
   useEffect(() => {
     load();
@@ -66,6 +74,7 @@ export default function RawData() {
     const params = {};
     if (cameraFilter) params.camera_id = cameraFilter;
     if (regionFilter) params.region = regionFilter;
+    if (districtFilter) params.district = districtFilter;
     if (startTime) params.start_time = new Date(startTime).toISOString();
     if (endTime) params.end_time = new Date(endTime).toISOString();
     const blob = await exportRawDataCsv(params);
@@ -145,6 +154,15 @@ export default function RawData() {
           >
             <option value="">All regions</option>
             {regions.map(r => <option key={r} value={r}>{r}</option>)}
+          </select>
+          <select
+            value={districtFilter}
+            onChange={e => setDistrictFilter(e.target.value)}
+            className="text-sm border rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-orange-500/20"
+            style={{ background: 'var(--bg-base)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+          >
+            <option value="">All districts</option>
+            {districts.map(d => <option key={d} value={d}>{d}</option>)}
           </select>
           <input
             type="datetime-local"
@@ -241,7 +259,7 @@ export default function RawData() {
                         ))}
                       </tr>
                       {expandedId === row.id && (
-                        <tr>
+                        <tr key={`${row.id}-expanded`}>
                           <td colSpan={COLS.length + 1} className="px-4 py-3"
                             style={{ background: 'var(--bg-base)' }}>
                             <pre className="text-xs font-mono overflow-x-auto rounded-lg p-3 border"
