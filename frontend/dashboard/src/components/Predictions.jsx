@@ -49,7 +49,23 @@ export default function Predictions() {
   const [modelFilter, setModelFilter] = useState('');
   const [triggering, setTriggering] = useState(false);
   const [triggerMsg, setTriggerMsg] = useState(null);
-  const [jobStatus, setJobStatus] = useState(null);
+  const [jobStatus, setJobStatus] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('predictionJob'));
+      if (saved && saved.status === 'running' && Date.now() - saved.ts < 15 * 60 * 1000) {
+        return 'running';
+      }
+    } catch { /* ignore */ }
+    return null;
+  });
+
+  const persistJob = (status) => {
+    if (status === 'running') {
+      localStorage.setItem('predictionJob', JSON.stringify({ status: 'running', ts: Date.now() }));
+    } else {
+      localStorage.removeItem('predictionJob');
+    }
+  };
 
   const handleTrigger = async () => {
     setTriggering(true);
@@ -59,6 +75,7 @@ export default function Predictions() {
       setTriggerMsg({ type: data.status === 'started' ? 'success' : 'warn', text: data.message });
       if (data.status === 'started') {
         setJobStatus('running');
+        persistJob('running');
       }
     } catch (err) {
       setTriggerMsg({ type: 'error', text: err.response?.data?.message || 'Failed to trigger prediction. Is the backend running?' });
@@ -73,9 +90,9 @@ export default function Predictions() {
       try {
         const s = await fetchPredictionStatus();
         setJobStatus(s.status);
+        persistJob(s.status);
         if (s.status === 'completed') {
           setTriggerMsg({ type: 'success', text: 'Prediction job completed! Refreshing data...' });
-          // Refresh predictions
           const [p, m, b] = await Promise.all([
             fetchPredictions(null, 200),
             fetchModelMetrics(),
