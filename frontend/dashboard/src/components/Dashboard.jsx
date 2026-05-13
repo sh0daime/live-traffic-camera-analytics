@@ -330,7 +330,17 @@ export default function Dashboard() {
                   {['Region', 'Total Vehicles', 'Avg / Hour', 'Share', 'Status'].map(h => (
                     <th key={h} className="px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-left"
                       style={{ color: 'var(--text-tertiary)' }}>
-                      {h}
+                      {h === 'Share' ? (
+                        <span className="inline-flex items-center gap-1">
+                          Share
+                          <InfoTooltip text="Each region's percentage of total vehicles across all regions." />
+                        </span>
+                      ) : h === 'Status' ? (
+                        <span className="inline-flex items-center gap-1">
+                          Status
+                          <InfoTooltip text="Traffic intensity relative to the busiest region: High (>75%), Medium (40-75%), Low (<40%)." />
+                        </span>
+                      ) : h}
                     </th>
                   ))}
                 </tr>
@@ -338,7 +348,7 @@ export default function Dashboard() {
               <tbody>
                 {loading && data.length === 0 && <SkeletonRow cols={5} />}
                 {data.map((row, i) => {
-                  const pct = maxTotal > 0 ? ((row.total || 0) / maxTotal) * 100 : 0;
+                  const sharePct = totalVehicles > 0 ? ((row.total || 0) / totalVehicles) * 100 : 0;
                   const badge = getBadge(row.total || 0, maxTotal);
                   return (
                     <tr
@@ -365,10 +375,10 @@ export default function Dashboard() {
                           <div className="flex-1 h-1.5 rounded-full overflow-hidden"
                             style={{ background: 'var(--bg-base)' }}>
                             <div className="h-full rounded-full transition-all duration-700"
-                              style={{ width: `${pct}%`, background: 'var(--accent)' }} />
+                              style={{ width: `${sharePct}%`, background: 'var(--accent)' }} />
                           </div>
                           <span className="text-[11px] w-9 text-right tabular-nums" style={{ color: 'var(--text-tertiary)' }}>
-                            {pct.toFixed(0)}%
+                            {sharePct.toFixed(0)}%
                           </span>
                         </div>
                       </td>
