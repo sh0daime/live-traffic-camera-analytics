@@ -128,13 +128,15 @@ echo.
 
 start "[1] Postgres Port-forward" cmd /k "cd /d %PROJECT_ROOT% && echo [Postgres] Starting port-forward... && kubectl port-forward svc/traffic-postgres 15432:5432"
 
-timeout /t 2 /nobreak >nul
-
-start "[2] Backend (FastAPI)" cmd /k "cd /d %BACKEND_DIR% && echo [Backend] Activating venv... && venv\Scripts\activate && echo [Backend] Starting uvicorn... && uvicorn main:app --reload --port 8000"
+start "[2] MinIO Port-forward" cmd /k "cd /d %PROJECT_ROOT% && echo [MinIO] Starting port-forward... && kubectl port-forward svc/traffic-minio 9000:9000 9001:9001"
 
 timeout /t 2 /nobreak >nul
 
-start "[3] Frontend (Vite)" cmd /k "cd /d %DASHBOARD_DIR% && echo [Frontend] Starting Vite... && npm run dev"
+start "[3] Backend (FastAPI)" cmd /k "cd /d %BACKEND_DIR% && echo [Backend] Activating venv... && venv\Scripts\activate && echo [Backend] Starting uvicorn... && uvicorn main:app --reload --port 8000"
+
+timeout /t 2 /nobreak >nul
+
+start "[4] Frontend (Vite)" cmd /k "cd /d %DASHBOARD_DIR% && echo [Frontend] Starting Vite... && npm run dev"
 
 timeout /t 3 /nobreak >nul
 
@@ -144,10 +146,11 @@ cd /d %BACKEND_DIR%
 venv\Scripts\python check_data_quick.py 2>nul
 echo.
 echo ============================================
-echo   All 3 terminals launched successfully!
+echo   All 4 terminals launched successfully!
 echo ============================================
 echo.
 echo   Postgres : localhost:15432  ->  K8s:5432
+echo   MinIO    : localhost:9000   ->  K8s:9000 (snapshots)
 echo   Backend  : http://127.0.0.1:8000
 echo   Frontend : http://localhost:3000
 echo.
