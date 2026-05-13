@@ -119,8 +119,10 @@ REM --- Auto-import camera metadata if DB is empty ---
 echo [Check] Checking camera metadata in Postgres...
 cd /d %BACKEND_DIR%
 venv\Scripts\python -c "import psycopg2; conn=psycopg2.connect(host='localhost',port=15432,dbname='traffic_monitoring',user='traffic_user',password='traffic_password'); cur=conn.cursor(); cur.execute('SELECT COUNT(*) FROM traffic_cameras'); print(cur.fetchone()[0]); cur.close(); conn.close()" > %TEMP%\cam_count.txt 2>nul
+set "CAM_COUNT="
 set /p CAM_COUNT=<%TEMP%\cam_count.txt
 del %TEMP%\cam_count.txt >nul 2>&1
+if not defined CAM_COUNT set "CAM_COUNT=0"
 
 if "%CAM_COUNT%"=="0" (
     echo [Action] No cameras found in DB. Importing from XML...

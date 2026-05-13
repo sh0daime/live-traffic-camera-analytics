@@ -143,8 +143,10 @@ echo.
 echo [3/8] Checking database...
 cd /d %BACKEND_DIR%
 venv\Scripts\python -c "import psycopg2; conn=psycopg2.connect(host='localhost',port=15432,dbname='traffic_monitoring',user='traffic_user',password='traffic_password'); cur=conn.cursor(); cur.execute('SELECT COUNT(*) FROM traffic_observations'); print(cur.fetchone()[0]); cur.close(); conn.close()" > %TEMP%\obs_count.txt 2>nul
+set "OBS_COUNT="
 set /p OBS_COUNT=<%TEMP%\obs_count.txt
 del %TEMP%\obs_count.txt >nul 2>&1
+if not defined OBS_COUNT set "OBS_COUNT=0"
 
 if "%OBS_COUNT%"=="0" (
     echo [OK] No old observation data.
@@ -158,13 +160,15 @@ if "%OBS_COUNT%"=="0" (
     )
 )
 
-REM --- Step 3: Import camera metadata ---
+REM --- Step 4: Import camera metadata ---
 echo.
 echo [4/8] Checking camera metadata...
 cd /d %BACKEND_DIR%
 venv\Scripts\python -c "import psycopg2; conn=psycopg2.connect(host='localhost',port=15432,dbname='traffic_monitoring',user='traffic_user',password='traffic_password'); cur=conn.cursor(); cur.execute('SELECT COUNT(*) FROM traffic_cameras'); print(cur.fetchone()[0]); cur.close(); conn.close()" > %TEMP%\cam_count.txt 2>nul
+set "CAM_COUNT="
 set /p CAM_COUNT=<%TEMP%\cam_count.txt
 del %TEMP%\cam_count.txt >nul 2>&1
+if not defined CAM_COUNT set "CAM_COUNT=0"
 
 if "%CAM_COUNT%"=="0" (
     echo [Action] Importing camera metadata from XML...
@@ -252,7 +256,7 @@ REM --- Step 9: Close temp port-forward and start Full Stack ---
 echo.
 echo [9/9] Closing temp port-forward, starting Full Stack...
 taskkill /FI "WINDOWTITLE eq [Temp] Postgres Port-forward*" /F /T >nul 2>&1
-timeout /t 1 /nobreak >nul
+timeout /t 3 /nobreak >nul
 start "Dev Mode" cmd /k "cd /d %~dp0 && start-dev.bat"
 timeout /t 3 /nobreak >nul
 start "Poller Mode" cmd /k "cd /d %~dp0 && start-poller.bat"
