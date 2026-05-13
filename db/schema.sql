@@ -285,3 +285,63 @@ SELECT
 FROM traffic_prediction_backtests
 GROUP BY model_name, model_version, horizon_minutes
 ORDER BY latest_evaluated_at DESC;
+
+-- =============================================================================
+-- Migrations: Ensure columns exist (idempotent, handles partial schema init)
+-- =============================================================================
+DO $$
+BEGIN
+    -- traffic_predictions: add id if missing
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_name = 'traffic_predictions' AND column_name = 'id'
+    ) THEN
+        ALTER TABLE traffic_predictions ADD COLUMN id BIGSERIAL PRIMARY KEY;
+        RAISE NOTICE 'Added id column to traffic_predictions';
+    END IF;
+
+    -- traffic_predictions: add created_at if missing
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_name = 'traffic_predictions' AND column_name = 'created_at'
+    ) THEN
+        ALTER TABLE traffic_predictions ADD COLUMN created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+        RAISE NOTICE 'Added created_at column to traffic_predictions';
+    END IF;
+
+    -- traffic_observations: add id if missing (fallback for legacy tables)
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_name = 'traffic_observations' AND column_name = 'id'
+    ) THEN
+        ALTER TABLE traffic_observations ADD COLUMN id BIGSERIAL PRIMARY KEY;
+        RAISE NOTICE 'Added id column to traffic_observations';
+    END IF;
+
+    -- traffic_cameras: add id if missing
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_name = 'traffic_cameras' AND column_name = 'id'
+    ) THEN
+        ALTER TABLE traffic_cameras ADD COLUMN id BIGSERIAL PRIMARY KEY;
+        RAISE NOTICE 'Added id column to traffic_cameras';
+    END IF;
+
+    -- traffic_model_metrics: add id if missing
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_name = 'traffic_model_metrics' AND column_name = 'id'
+    ) THEN
+        ALTER TABLE traffic_model_metrics ADD COLUMN id BIGSERIAL PRIMARY KEY;
+        RAISE NOTICE 'Added id column to traffic_model_metrics';
+    END IF;
+
+    -- traffic_prediction_backtests: add id if missing
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_name = 'traffic_prediction_backtests' AND column_name = 'id'
+    ) THEN
+        ALTER TABLE traffic_prediction_backtests ADD COLUMN id BIGSERIAL PRIMARY KEY;
+        RAISE NOTICE 'Added id column to traffic_prediction_backtests';
+    END IF;
+END $$;
