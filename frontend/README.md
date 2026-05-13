@@ -82,9 +82,31 @@ cd ../dashboard
 npm install
 ```
 
-### 2. Start the development environment
+### 2. Start via the launch menu (recommended)
 
 From the `frontend/` directory:
+
+```batch
+start-all.bat
+```
+
+An interactive menu with these options:
+
+| Option | Action |
+|--------|--------|
+| `[1] Dev Mode` | Start backend + frontend + port-forwards |
+| `[2] Poller Mode` | Start camera poller + OpenFaaS port-forward |
+| `[3] Full Stack` | Dev Mode + Poller Mode together |
+| `[R] Fresh Start` | Full reset: stop all → optionally clear DB → re-import cameras → generate config → deploy MinIO / Spark / HPA → start Full Stack |
+| `[4] Monitoring` | Port-forward Grafana (`http://localhost:3001`) |
+| `[5] Stop All` | Kill all terminals and background processes |
+| `[6] Run Prediction` | Manually trigger a one-time Spark prediction job |
+| `[7] Schedule` | Enable or disable the hourly prediction CronJob |
+| `[S] System Status` | Show YOLO, HPA, DB, CronJob, and observation counts |
+
+### 3. Start the development environment (direct)
+
+If you prefer not to use the menu, run individual scripts directly:
 
 ```batch
 start-dev.bat
@@ -101,7 +123,7 @@ This launches four terminals:
 
 > `start-dev.bat` also auto-imports camera metadata from XML if the database is empty.
 
-### 3. Start ingesting real data (optional)
+### 4. Start ingesting real data (optional)
 
 ```batch
 start-poller.bat
@@ -109,7 +131,7 @@ start-poller.bat
 
 Polls live traffic camera images through the OpenFaaS image pipeline and stores observations in PostgreSQL. Defaults to ~15 cameras; edit `ingestion/generate_camera_config.py` to change the sample size.
 
-### 4. Stop everything
+### 5. Stop everything
 
 ```batch
 stop-all.bat
@@ -121,6 +143,7 @@ Closes all dev terminals and the poller. Prompts to stop minikube as well.
 
 | Script | Purpose |
 |--------|---------|
+| `start-all.bat` | Interactive launch menu (recommended entry point) |
 | `start-dev.bat` | Launch backend, frontend, and port-forwards |
 | `start-dev.bat --skip-checks` | Skip pre-flight checks (faster restart) |
 | `start-poller.bat` | Launch the camera poller for live data ingestion |
