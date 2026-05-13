@@ -258,7 +258,7 @@ def run_backtest(
         return 0
 
     preds_prep = preds_full.select(
-        F.col("id").cast("long").alias("prediction_id"),
+        F.hash(F.col("camera_id"), F.col("target_time"), F.col("horizon_minutes")).cast("long").alias("prediction_id"),
         F.col("camera_id").cast("string"),
         F.to_timestamp(F.col("prediction_made_at")).alias("prediction_made_at"),
         F.to_timestamp(F.col("target_time")).alias("target_bucket"),
