@@ -270,15 +270,19 @@ def run_prediction():
     )
     if check.returncode != 0:
         return {"status": "error", "message": "Prediction CronJob not deployed. Enable it via start-all.bat [7] Schedule."}
+    
+    # Delete any existing job with this name first (allows re-running after completion)
+    subprocess.run(
+        ["kubectl", "delete", "job", "manual-prediction", "--ignore-not-found"],
+        capture_output=True, text=True
+    )
+    
     result = subprocess.run(
         ["kubectl", "create", "job", "manual-prediction", "--from=cronjob/traffic-spark-prediction"],
         capture_output=True, text=True
     )
     if result.returncode == 0:
         return {"status": "started", "message": "Prediction job started. It typically takes 2-3 minutes to complete."}
-    err = result.stderr.lower()
-    if "alreadyexists" in err or "already exists" in err:
-        return {"status": "exists", "message": "A prediction job is already running. Please wait for it to finish."}
     return {"status": "error", "message": result.stderr.strip()}
 
 
