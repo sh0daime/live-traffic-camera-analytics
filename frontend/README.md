@@ -180,14 +180,14 @@ Closes all dev terminals and the poller. Prompts to stop minikube as well.
 
 ## Available Scripts
 
-| Script | Purpose |
-|--------|---------|
-| `start-all.bat` | Interactive launch menu (recommended entry point) |
-| `start-dev.bat` | Launch backend, frontend, and port-forwards |
-| `start-dev.bat --skip-checks` | Skip pre-flight checks (faster restart) |
-| `start-poller.bat` | Launch the camera poller for live data ingestion |
-| `stop-all.bat` | Stop all services |
-| `stop-all.bat --no-pause` | Stop without waiting for keypress |
+| Script                        | Purpose                                           |
+| -------------------------------| ---------------------------------------------------|
+| `start-all.bat`               | Interactive launch menu (recommended entry point) |
+| `start-dev.bat`               | Launch backend, frontend, and port-forwards       |
+| `start-dev.bat --skip-checks` | Skip pre-flight checks (faster restart)           |
+| `start-poller.bat`            | Launch the camera poller for live data ingestion  |
+| `stop-all.bat`                | Stop all services                                 |
+| `stop-all.bat --no-pause`     | Stop without waiting for keypress                 |
 
 ## API Endpoints (Backend)
 
