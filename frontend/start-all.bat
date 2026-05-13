@@ -113,13 +113,14 @@ echo ============================================
 echo.
 echo This will:
 echo   1. Stop all running services
-echo   2. Optionally clear old observation data
-echo   3. Import camera metadata from XML (if missing)
-echo   4. Generate camera config from XML (if missing)
-echo   5. Deploy MinIO snapshot storage (if missing)
-echo   6. Deploy Spark prediction CronJob (if missing)
-echo   7. Deploy HPA autoscaling for YOLO (if missing)
-echo   8. Start Dev Mode + Poller Mode
+echo   2. Fix Kubernetes connectivity if needed
+echo   3. Optionally clear old observation data
+echo   4. Import camera metadata from XML (if missing)
+echo   5. Generate camera config from XML (if missing)
+echo   6. Deploy MinIO snapshot storage (if missing)
+echo   7. Deploy Spark prediction CronJob (if missing)
+echo   8. Deploy HPA autoscaling for YOLO (if missing)
+echo   9. Start Dev Mode + Poller Mode
 echo.
 
 set /p CONFIRM="Continue? (y/N): "
@@ -127,20 +128,43 @@ if /i not "%CONFIRM%"=="y" goto menu
 
 REM --- Step 1: Stop all ---
 echo.
-echo [1/8] Stopping all services...
+echo [1/9] Stopping all services...
 cd /d %~dp0
 call stop-all.bat --no-pause
 timeout /t 2 /nobreak >nul
 
+REM --- Step 1b: Ensure kubectl can connect (fix stale config) ---
+echo.
+echo [1b/9] Checking Kubernetes connectivity...
+kubectl get nodes >nul 2>&1
+if !ERRORLEVEL! NEQ 0 (
+    echo [WARN] Cannot connect to Kubernetes. Refreshing minikube context...
+    minikube update-context >nul 2>&1
+    kubectl get nodes >nul 2>&1
+    if !ERRORLEVEL! NEQ 0 (
+        echo [Action] Restarting minikube to refresh cluster config...
+        minikube stop >nul 2>&1
+        timeout /t 2 /nobreak >nul
+        minikube start
+        if !ERRORLEVEL! NEQ 0 (
+            echo [ERROR] Failed to start minikube.
+            pause
+            goto menu
+        )
+        echo [OK] minikube restarted.
+    )
+)
+echo [OK] Kubernetes cluster is accessible.
+
 REM --- Step 2: Start temporary Postgres port-forward ---
 echo.
-echo [2/8] Starting temporary Postgres port-forward...
+echo [2/9] Starting temporary Postgres port-forward...
 start "[Temp] Postgres Port-forward" cmd /k "cd /d %PROJECT_ROOT% && echo [Postgres] Starting port-forward... && kubectl port-forward svc/traffic-postgres 15432:5432"
 timeout /t 3 /nobreak >nul
 
 REM --- Step 3: Check / clear old data ---
 echo.
-echo [3/8] Checking database...
+echo [3/9] Checking database...
 cd /d %BACKEND_DIR%
 venv\Scripts\python -c "import psycopg2; conn=psycopg2.connect(host='localhost',port=15432,dbname='traffic_monitoring',user='traffic_user',password='traffic_password'); cur=conn.cursor(); cur.execute('SELECT COUNT(*) FROM traffic_observations'); print(cur.fetchone()[0]); cur.close(); conn.close()" > %TEMP%\obs_count.txt 2>nul
 set "OBS_COUNT="
@@ -162,7 +186,7 @@ if "%OBS_COUNT%"=="0" (
 
 REM --- Step 4: Import camera metadata ---
 echo.
-echo [4/8] Checking camera metadata...
+echo [4/9] Checking camera metadata...
 cd /d %BACKEND_DIR%
 venv\Scripts\python -c "import psycopg2; conn=psycopg2.connect(host='localhost',port=15432,dbname='traffic_monitoring',user='traffic_user',password='traffic_password'); cur=conn.cursor(); cur.execute('SELECT COUNT(*) FROM traffic_cameras'); print(cur.fetchone()[0]); cur.close(); conn.close()" > %TEMP%\cam_count.txt 2>nul
 set "CAM_COUNT="
@@ -183,9 +207,9 @@ if "%CAM_COUNT%"=="0" (
     echo [OK] %CAM_COUNT% cameras in DB.
 )
 
-REM --- Step 4: Generate camera config ---
+REM --- Step 5: Generate camera config ---
 echo.
-echo [5/8] Checking camera config...
+echo [5/9] Checking camera config...
 if not exist "%PROJECT_ROOT%\ingestion\cameras.generated.json" (
     echo [Action] Generating camera config from XML...
     cd /d %PROJECT_ROOT%
@@ -201,7 +225,7 @@ if not exist "%PROJECT_ROOT%\ingestion\cameras.generated.json" (
 
 REM --- Step 6: Deploy MinIO ---
 echo.
-echo [6/8] Checking MinIO snapshot storage...
+echo [6/9] Checking MinIO snapshot storage...
 kubectl get deployment traffic-minio >nul 2>&1
 if !ERRORLEVEL! NEQ 0 (
     echo [Action] Deploying MinIO...
@@ -220,7 +244,7 @@ if !ERRORLEVEL! NEQ 0 (
 
 REM --- Step 7: Deploy Spark CronJob ---
 echo.
-echo [7/8] Checking Spark prediction CronJob...
+echo [7/9] Checking Spark prediction CronJob...
 kubectl get cronjob traffic-spark-prediction >nul 2>&1
 if !ERRORLEVEL! NEQ 0 (
     echo [Action] Deploying Spark prediction CronJob...
@@ -237,7 +261,7 @@ if !ERRORLEVEL! NEQ 0 (
 
 REM --- Step 8: Deploy HPA ---
 echo.
-echo [8/8] Checking HPA autoscaling...
+echo [8/9] Checking HPA autoscaling...
 kubectl get hpa yolo-hpa >nul 2>&1
 if !ERRORLEVEL! NEQ 0 (
     echo [Action] Deploying YOLO HPA...

@@ -36,6 +36,27 @@ if %ERRORLEVEL% NEQ 0 (
 )
 echo [Check] Ensuring kubectl context is up-to-date...
 minikube update-context >nul 2>&1
+
+REM --- Fix stale kubectl config ---
+kubectl get nodes >nul 2>&1
+if %ERRORLEVEL% NEQ 0 (
+    echo [WARN] Cannot connect to Kubernetes. Refreshing minikube context...
+    minikube update-context >nul 2>&1
+    kubectl get nodes >nul 2>&1
+    if %ERRORLEVEL% NEQ 0 (
+        echo [Action] Restarting minikube to refresh cluster config...
+        minikube stop >nul 2>&1
+        timeout /t 2 /nobreak >nul
+        minikube start
+        if !ERRORLEVEL! NEQ 0 (
+            echo [ERROR] Failed to start minikube.
+            pause
+            exit /b 1
+        )
+        echo [OK] minikube restarted.
+    )
+)
+echo [OK] Kubernetes cluster is accessible.
 echo.
 
 REM --- Detect OpenFaaS endpoint ---
@@ -49,6 +70,12 @@ if %ERRORLEVEL% EQU 0 (
 
 REM Not reachable - auto-start port-forward
 echo   Gateway not reachable. Starting port-forward...
+
+REM Kill any process occupying port 8080
+for /f "tokens=5" %%a in ('netstat -ano 2^>nul ^| findstr ":8080 " ^| findstr "LISTENING ESTABLISHED"') do (
+    taskkill /PID %%a /F >nul 2>&1
+)
+
 start "[0] OpenFaaS Port-forward" cmd /k "echo [OpenFaaS] Starting port-forward on 8080... && kubectl port-forward -n openfaas svc/gateway 8080:8080"
 echo   Waiting for port-forward to establish...
 timeout /t 4 /nobreak >nul

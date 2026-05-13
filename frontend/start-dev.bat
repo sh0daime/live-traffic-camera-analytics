@@ -76,11 +76,27 @@ if %ERRORLEVEL% NEQ 0 (
 
 kubectl get nodes >nul 2>&1
 if %ERRORLEVEL% NEQ 0 (
-    echo [ERROR] Cannot connect to Kubernetes cluster.
-    echo   Please ensure minikube is running:
-    echo     minikube start
-    pause
-    exit /b 1
+    echo [WARN] Cannot connect to Kubernetes cluster.
+    echo [Action] Attempting to fix kubectl context...
+    
+    REM Try to reload minikube context
+    minikube update-context >nul 2>&1
+    
+    REM Check again
+    kubectl get nodes >nul 2>&1
+    if !ERRORLEVEL! NEQ 0 (
+        REM Last resort: stop and restart minikube to get fresh config
+        echo [Action] Restarting minikube to refresh cluster configuration...
+        minikube stop >nul 2>&1
+        timeout /t 2 /nobreak >nul
+        minikube start
+        if !ERRORLEVEL! NEQ 0 (
+            echo [ERROR] Failed to start minikube.
+            pause
+            exit /b 1
+        )
+        echo [OK] minikube restarted.
+    )
 )
 
 kubectl get svc traffic-postgres >nul 2>&1
@@ -143,6 +159,12 @@ echo.
 echo Launching services...
 echo.
 
+REM --- Helper: Kill process occupying a port ---
+REM This ensures old port-forwards don't block new ones after reboot or re-run
+call :kill_port 15432
+call :kill_port 9000
+call :kill_port 9001
+
 start "[1] Postgres Port-forward" cmd /k "cd /d %PROJECT_ROOT% && echo [Postgres] Starting port-forward... && kubectl port-forward svc/traffic-postgres 15432:5432"
 
 start "[2] MinIO Port-forward" cmd /k "cd /d %PROJECT_ROOT% && echo [MinIO] Starting port-forward... && kubectl port-forward svc/traffic-minio 9000:9000 9001:9001"
@@ -181,3 +203,23 @@ pause
 :check_command
     where %~1 >nul 2>&1
     exit /b %ERRORLEVEL%
+
+:kill_port
+setlocal EnableDelayedExpansion
+set PORT=%~1
+if "%PORT%"=="" (
+    endlocal
+    exit /b 0
+)
+for /f "tokens=5" %%a in ('netstat -ano 2^>nul ^| findstr ":%PORT% " ^| findstr "LISTENING ESTABLISHED"') do (
+    set "PID=%%a"
+    if defined PID (
+        tasklist /FI "PID eq !PID!" /NH 2^>nul | findstr /r "[0-9]" >nul 2>&1
+        if !ERRORLEVEL! EQU 0 (
+            echo [Info] Killing process !PID! occupying port %PORT%...
+            taskkill /PID !PID! /F >nul 2>&1
+        )
+    )
+)
+endlocal
+exit /b 0
