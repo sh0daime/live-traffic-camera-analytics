@@ -123,6 +123,45 @@ This launches four terminals:
 
 > `start-dev.bat` also auto-imports camera metadata from XML if the database is empty.
 
+### Manual start (without batch files)
+
+If you want full control, open separate terminals and run each service manually:
+
+**Terminal 1 — Postgres port-forward**
+```bash
+kubectl port-forward svc/traffic-postgres 15432:5432
+```
+
+**Terminal 2 — MinIO port-forward**
+```bash
+kubectl port-forward svc/traffic-minio 9000:9000 9001:9001
+```
+
+**Terminal 3 — FastAPI backend**
+```bash
+cd frontend/backend
+venv\Scripts\activate
+uvicorn main:app --reload --port 8000
+```
+
+**Terminal 4 — React frontend**
+```bash
+cd frontend/dashboard
+npm run dev
+```
+
+**Terminal 5 — Camera poller (optional)**
+```bash
+cd frontend/backend
+venv\Scripts\activate
+python ingestion/camera_poller.py --camera-config ingestion/cameras.generated.json --function-url http://127.0.0.1:8080/function/image-pipeline --interval-sec 30
+```
+
+> The poller requires the OpenFaaS gateway to be reachable. If it is not, start a port-forward first:
+> ```bash
+> kubectl port-forward -n openfaas svc/gateway 8080:8080
+> ```
+
 ### 4. Start ingesting real data (optional)
 
 ```batch
