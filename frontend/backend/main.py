@@ -125,7 +125,6 @@ class RawDataItem(BaseModel):
 
 
 class PredictionItem(BaseModel):
-    id: int
     camera_id: str
     prediction_made_at: Optional[str]
     target_time: Optional[str]
@@ -695,7 +694,7 @@ def api_predictions(camera_id: Optional[str] = None, limit: int = 50):
     cur = conn.cursor()
     try:
         sql = """
-            SELECT id, camera_id, prediction_made_at, target_time, horizon_minutes,
+            SELECT camera_id, prediction_made_at, target_time, horizon_minutes,
                    predicted_vehicle_count, predicted_congestion_level,
                    model_name, model_version
             FROM traffic_predictions
@@ -715,15 +714,14 @@ def api_predictions(camera_id: Optional[str] = None, limit: int = 50):
     conn.close()
     return [
         {
-            "id": r[0],
-            "camera_id": r[1],
-            "prediction_made_at": _fmt(r[2]),
-            "target_time": _fmt(r[3]),
-            "horizon_minutes": r[4],
-            "predicted_vehicle_count": float(r[5]) if r[5] is not None else 0.0,
-            "predicted_congestion_level": r[6],
-            "model_name": r[7],
-            "model_version": r[8],
+            "camera_id": r[0],
+            "prediction_made_at": _fmt(r[1]),
+            "target_time": _fmt(r[2]),
+            "horizon_minutes": r[3],
+            "predicted_vehicle_count": float(r[4]) if r[4] is not None else 0.0,
+            "predicted_congestion_level": r[5],
+            "model_name": r[6],
+            "model_version": r[7],
         }
         for r in rows
     ]

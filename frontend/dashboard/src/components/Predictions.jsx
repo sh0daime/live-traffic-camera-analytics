@@ -247,7 +247,7 @@ export default function Predictions() {
             </thead>
             <tbody>
               {filteredPredictions.slice(0, 20).map((p, i) => (
-                <tr key={p.id} className="border-t transition-colors"
+                <tr key={`${p.camera_id}-${p.target_time}`} className="border-t transition-colors"
                   style={{ borderColor: 'var(--border-subtle)', background: i % 2 === 0 ? 'var(--bg-surface)' : 'var(--bg-base)' }}
                   onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-base)'}
                   onMouseLeave={e => e.currentTarget.style.background = i % 2 === 0 ? 'var(--bg-surface)' : 'var(--bg-base)'}
