@@ -9,7 +9,7 @@ echo.
 set SCRIPT_DIR=%~dp0
 set PROJECT_ROOT=%SCRIPT_DIR%..
 set BACKEND_DIR=%SCRIPT_DIR%backend
-set FUNCTION_URL=http://127.0.0.1:8080/function/image-pipeline
+set FUNCTION_URL=http://127.0.0.1:8081/function/image-pipeline
 
 REM --- Check minikube ---
 echo [Check] Verifying minikube...
@@ -62,28 +62,31 @@ echo.
 REM --- Detect OpenFaaS endpoint ---
 echo [Check] Looking for OpenFaaS gateway...
 
-curl -s http://127.0.0.1:8080/ >nul 2>&1
+curl -s http://127.0.0.1:8081/ >nul 2>&1
 if %ERRORLEVEL% EQU 0 (
-    echo [OK] Found local gateway at 127.0.0.1:8080
+    echo [OK] Found local gateway at 127.0.0.1:8081
     goto openfaas_ok
 )
 
 REM Not reachable - auto-start port-forward
 echo   Gateway not reachable. Starting port-forward...
 
-REM Kill any process occupying port 8080
-for /f "tokens=5" %%a in ('netstat -ano 2^>nul ^| findstr ":8080 " ^| findstr "LISTENING ESTABLISHED"') do (
-    taskkill /PID %%a /F >nul 2>&1
+REM Kill stale processes on both 8080 and 8081
+for %%P in (8080 8081) do (
+    for /f "tokens=5" %%a in ('netstat -ano 2^>nul ^| findstr ":%%P " ^| findstr "LISTENING ESTABLISHED"') do (
+        taskkill /PID %%a /F >nul 2>&1
+    )
 )
+timeout /t 1 /nobreak >nul
 
-start "[0] OpenFaaS Port-forward" cmd /k "echo [OpenFaaS] Starting port-forward on 8080... && kubectl port-forward -n openfaas svc/gateway 8080:8080"
+start "[0] OpenFaaS Port-forward" cmd /k "echo [OpenFaaS] Starting port-forward on 8081... && kubectl port-forward -n openfaas svc/gateway 8081:8080"
 echo   Waiting for port-forward to establish...
 timeout /t 4 /nobreak >nul
 
 REM Retry
-curl -s http://127.0.0.1:8080/ >nul 2>&1
+curl -s http://127.0.0.1:8081/ >nul 2>&1
 if %ERRORLEVEL% EQU 0 (
-    echo [OK] Port-forward established on 127.0.0.1:8080
+    echo [OK] Port-forward established on 127.0.0.1:8081
     goto openfaas_ok
 )
 

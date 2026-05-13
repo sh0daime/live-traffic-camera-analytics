@@ -17,7 +17,7 @@ echo       - FastAPI Backend (http://127.0.0.1:8000)
 echo       - React Frontend (http://localhost:3000)
 echo.
 echo   [2] Poller Mode
-echo       - OpenFaaS port-forward (localhost:8080)
+echo       - OpenFaaS port-forward (localhost:8081)
 echo       - Camera Poller (real traffic data)
 echo.
 echo   [3] Full Stack
@@ -83,7 +83,7 @@ echo [Launch] Starting Poller Mode...
 start "Poller Mode" cmd /k "cd /d %~dp0 && start-poller.bat"
 echo [OK] Poller Mode launched in new window.
 echo.
-echo   OpenFaaS : http://localhost:8080
+echo   OpenFaaS : http://localhost:8081
 echo   Note     : Auto-clears fake data on start (--auto).
 echo.
 pause
@@ -100,7 +100,7 @@ echo.
 echo   Frontend : http://localhost:3000
 echo   Backend  : http://127.0.0.1:8000
 echo   Postgres : localhost:15432
-echo   OpenFaaS : http://localhost:8080
+echo   OpenFaaS : http://localhost:8081
 echo.
 pause
 goto menu
@@ -131,7 +131,17 @@ echo.
 echo [1/9] Stopping all services...
 cd /d %~dp0
 call stop-all.bat --no-pause
-timeout /t 2 /nobreak >nul
+timeout /t 3 /nobreak >nul
+
+REM --- Step 1b: Aggressively free up ports (kubectl processes may linger) ---
+echo.
+echo [1b/9] Clearing stale port-forwards...
+for %%P in (15432 9000 9001 9002 9003 8080) do (
+    for /f "tokens=5" %%a in ('netstat -ano 2^>nul ^| findstr ":%%P " ^| findstr "LISTENING ESTABLISHED"') do (
+        taskkill /PID %%a /F >nul 2>&1
+    )
+)
+timeout /t 1 /nobreak >nul
 
 REM --- Step 1b: Ensure kubectl can connect (fix stale config) ---
 echo.
@@ -292,7 +302,7 @@ echo.
 echo   Frontend : http://localhost:3000
 echo   Backend  : http://127.0.0.1:8000
 echo   Postgres : localhost:15432
-echo   OpenFaaS : http://localhost:8080
+echo   OpenFaaS : http://localhost:8081
 echo   MinIO    : traffic-minio:9000 (inside cluster)
 echo.
 echo [Next Steps]

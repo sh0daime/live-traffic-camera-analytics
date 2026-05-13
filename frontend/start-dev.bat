@@ -159,15 +159,27 @@ echo.
 echo Launching services...
 echo.
 
-REM --- Helper: Kill process occupying a port ---
+REM --- Helper: Kill kubectl port-forward processes by matching the service ---
 REM This ensures old port-forwards don't block new ones after reboot or re-run
-call :kill_port 15432
-call :kill_port 9000
-call :kill_port 9001
+echo [Cleanup] Stopping any stale port-forwards...
+for /f "tokens=5" %%a in ('netstat -ano 2^>nul ^| findstr ":15432 " ^| findstr "LISTENING"') do (
+    taskkill /PID %%a /F >nul 2>&1
+    echo   [OK] Killed stale process on 15432
+)
+for /f "tokens=5" %%a in ('netstat -ano 2^>nul ^| findstr ":9002 " ^| findstr "LISTENING"') do (
+    taskkill /PID %%a /F >nul 2>&1
+    echo   [OK] Killed stale process on 9002
+)
+for /f "tokens=5" %%a in ('netstat -ano 2^>nul ^| findstr ":9003 " ^| findstr "LISTENING"') do (
+    taskkill /PID %%a /F >nul 2>&1
+    echo   [OK] Killed stale process on 9003
+)
+
+timeout /t 1 /nobreak >nul
 
 start "[1] Postgres Port-forward" cmd /k "cd /d %PROJECT_ROOT% && echo [Postgres] Starting port-forward... && kubectl port-forward svc/traffic-postgres 15432:5432"
 
-start "[2] MinIO Port-forward" cmd /k "cd /d %PROJECT_ROOT% && echo [MinIO] Starting port-forward... && kubectl port-forward svc/traffic-minio 9000:9000 9001:9001"
+start "[2] MinIO Port-forward" cmd /k "cd /d %PROJECT_ROOT% && echo [MinIO] Starting port-forward... && kubectl port-forward svc/traffic-minio 9002:9000 9003:9001"
 
 timeout /t 2 /nobreak >nul
 
@@ -189,7 +201,7 @@ echo   All 4 terminals launched successfully!
 echo ============================================
 echo.
 echo   Postgres : localhost:15432  ->  K8s:5432
-echo   MinIO    : localhost:9000   ->  K8s:9000 (snapshots)
+echo   MinIO    : localhost:9002   ->  K8s:9000 (snapshots)
 echo   Backend  : http://127.0.0.1:8000
 echo   Frontend : http://localhost:3000
 echo.
