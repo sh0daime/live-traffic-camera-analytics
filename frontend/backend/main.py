@@ -273,7 +273,7 @@ def api_summary(hours: int = 24):
 
 
 @app.get("/api/cameras", response_model=List[CameraPoint])
-def api_cameras(region: Optional[str] = None, district: Optional[str] = None):
+def api_cameras(region: Optional[str] = None, district: Optional[str] = None, active_only: bool = False):
     conn = get_db_conn()
     cur = conn.cursor()
     sql = """
@@ -291,6 +291,8 @@ def api_cameras(region: Optional[str] = None, district: Optional[str] = None):
         WHERE c.latitude IS NOT NULL AND c.longitude IS NOT NULL
     """
     params = []
+    if active_only:
+        sql += " AND o.total_vehicle_count IS NOT NULL"
     if region:
         sql += " AND c.region = %s"
         params.append(region)
@@ -465,24 +467,27 @@ def api_camera_hourly_summary(camera_id: str, hours: int = 168):
 def api_camera_predictions_vs_actual(camera_id: str, limit: int = 100):
     conn = get_db_conn()
     cur = conn.cursor()
-    cur.execute(
-        """
-        SELECT b.target_time,
-               b.predicted_vehicle_count,
-               b.actual_vehicle_count,
-               b.absolute_error,
-               b.predicted_congestion_level,
-               b.actual_congestion_level,
-               b.congestion_match,
-               b.horizon_minutes
-        FROM traffic_prediction_backtests b
-        WHERE b.camera_id = %s
-        ORDER BY b.target_time DESC
-        LIMIT %s
-        """,
-        (camera_id, limit),
-    )
-    rows = cur.fetchall()
+    try:
+        cur.execute(
+            """
+            SELECT b.target_time,
+                   b.predicted_vehicle_count,
+                   b.actual_vehicle_count,
+                   b.absolute_error,
+                   b.predicted_congestion_level,
+                   b.actual_congestion_level,
+                   b.congestion_match,
+                   b.horizon_minutes
+            FROM traffic_prediction_backtests b
+            WHERE b.camera_id = %s
+            ORDER BY b.target_time DESC
+            LIMIT %s
+            """,
+            (camera_id, limit),
+        )
+        rows = cur.fetchall()
+    except Exception:
+        rows = []
     cur.close()
     conn.close()
     return [

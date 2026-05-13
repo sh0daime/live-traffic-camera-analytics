@@ -7,6 +7,7 @@ import { trafficColor, trafficLabel } from '../lib/utils';
 
 export default function TrafficMap() {
   const [cameras, setCameras] = useState([]);
+  const [totalCameras, setTotalCameras] = useState(0);
   const [regions, setRegions] = useState([]);
   const [districts, setDistricts] = useState([]);
   const [selectedRegion, setSelectedRegion] = useState('');
@@ -28,8 +29,14 @@ export default function TrafficMap() {
     const params = {};
     if (selectedRegion) params.region = selectedRegion;
     if (selectedDistrict) params.district = selectedDistrict;
-    fetchCameras(params)
-      .then(data => setCameras(data))
+    Promise.all([
+      fetchCameras({ ...params, active_only: true }),
+      fetchCameras(params),
+    ])
+      .then(([active, all]) => {
+        setCameras(active);
+        setTotalCameras(all.length);
+      })
       .catch(console.error)
       .finally(() => setLoading(false));
   }, [selectedRegion, selectedDistrict]);
@@ -45,7 +52,6 @@ export default function TrafficMap() {
   const heavy = cameras.filter(c => (c.latest_count || 0) > 150).length;
   const moderate = cameras.filter(c => (c.latest_count || 0) > 80 && (c.latest_count || 0) <= 150).length;
   const light = cameras.filter(c => (c.latest_count || 0) <= 80).length;
-  const inactive = cameras.filter(c => c.is_active === false).length;
 
   return (
     <div>
@@ -53,7 +59,10 @@ export default function TrafficMap() {
         <div>
           <h1 className="text-[20px] font-semibold" style={{ color: 'var(--text-primary)' }}>Camera Map</h1>
           <p className="text-[13px] mt-0.5" style={{ color: 'var(--text-tertiary)' }}>
-            Live traffic density across {cameras.length} cameras
+            {cameras.length} active cameras with live data
+            {totalCameras > cameras.length && (
+              <span> · {totalCameras} total in system</span>
+            )}
           </p>
         </div>
       </div>
@@ -84,10 +93,10 @@ export default function TrafficMap() {
           {districts.map(d => <option key={d} value={d}>{d}</option>)}
         </select>
 
-        {inactive > 0 && (
+        {totalCameras > cameras.length && (
           <span className="text-[11px] font-medium px-2 py-1 rounded-full"
-            style={{ background: 'rgba(220,38,38,0.12)', color: 'var(--danger)' }}>
-            {inactive} inactive
+            style={{ background: 'rgba(34,197,94,0.12)', color: 'var(--success)' }}>
+            {totalCameras - cameras.length} standby
           </span>
         )}
       </div>
