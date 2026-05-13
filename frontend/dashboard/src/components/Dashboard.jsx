@@ -8,6 +8,7 @@ import {
   Camera, Zap, HardDrive, TrendingUp, TrendingDown
 } from 'lucide-react';
 import { trafficLabel, formatDate, buildChartOptions, getRecommendedGranularity } from '../lib/utils';
+import InfoTooltip from './InfoTooltip';
 
 /* ── Animated counter ── */
 function useCountUp(target, duration = 900) {
@@ -210,8 +211,16 @@ export default function Dashboard() {
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-[14px] font-semibold" style={{ color: 'var(--text-primary)' }}>Inference Latency Trend</h2>
             <div className="flex items-center gap-3 text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
-              <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{ background: '#f97316' }} /> Model {avgModelLatency}ms</span>
-              <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{ background: '#3b82f6' }} /> Function {avgFunctionLatency}ms</span>
+              <span className="flex items-center gap-1">
+                <span className="w-2 h-2 rounded-full" style={{ background: '#f97316' }} />
+                Model {avgModelLatency}ms
+                <InfoTooltip text="Time for the YOLO object detection model to analyze a single image." />
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="w-2 h-2 rounded-full" style={{ background: '#3b82f6' }} />
+                Function {avgFunctionLatency}ms
+                <InfoTooltip text="Total time for the OpenFaaS function to process a camera snapshot end-to-end." />
+              </span>
             </div>
           </div>
           {loading && latency.length === 0 ? (

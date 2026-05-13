@@ -11,6 +11,7 @@ import {
   Server, BrainCircuit, ArrowUpRight
 } from 'lucide-react';
 import { buildChartOptions, formatDate, getRecommendedGranularity } from '../lib/utils';
+import InfoTooltip from './InfoTooltip';
 
 ChartJS.register(
   CategoryScale, LinearScale, PointElement,
@@ -128,14 +129,14 @@ export default function SystemHealth() {
           status={lastObsAge !== null && lastObsAge > 60 ? 'warn' : 'ok'}
         />
         <StatusCard
-          title="Observations (24h)"
+          title={<>Observations (24h) <InfoTooltip text="Total traffic observation records processed in the last 24 hours." /></>}
           value={health?.total_observations_24h?.toLocaleString() || '0'}
           sub="Total processed records"
           icon={Database}
           status="ok"
         />
         <StatusCard
-          title="Spark Last Run"
+          title={<>Spark Last Run <InfoTooltip text="When the prediction model was last trained and forecasts were generated." /></>}
           value={sparkAge !== null ? `${sparkAge}m ago` : '—'}
           sub={health?.spark_last_run ? formatDate(health.spark_last_run) : 'No predictions'}
           icon={BrainCircuit}

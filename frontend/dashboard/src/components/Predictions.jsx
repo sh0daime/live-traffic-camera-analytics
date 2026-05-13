@@ -11,13 +11,14 @@ import {
   CheckCircle2, XCircle
 } from 'lucide-react';
 import { buildChartOptions, formatDate } from '../lib/utils';
+import InfoTooltip from './InfoTooltip';
 
 ChartJS.register(
   CategoryScale, LinearScale, PointElement,
   LineElement, BarElement, Title, Tooltip, Legend, Filler
 );
 
-function MetricCard({ label, value, unit = '', icon: Icon, color }) {
+function MetricCard({ label, value, unit = '', icon: Icon, color, tooltip }) {
   return (
     <div className="rounded-xl border p-4"
       style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
@@ -25,7 +26,10 @@ function MetricCard({ label, value, unit = '', icon: Icon, color }) {
         <div className="w-7 h-7 rounded-md flex items-center justify-center" style={{ background: color + '18' }}>
           <Icon size={14} style={{ color }} />
         </div>
-        <span className="text-[11px] font-medium" style={{ color: 'var(--text-tertiary)' }}>{label}</span>
+        <span className="text-[11px] font-medium" style={{ color: 'var(--text-tertiary)' }}>
+          {label}
+          {tooltip && <InfoTooltip text={tooltip} />}
+        </span>
       </div>
       <p className="text-[22px] font-bold tabular-nums leading-none" style={{ color: 'var(--text-primary)' }}>
         {value ?? '—'}
@@ -167,10 +171,14 @@ export default function Predictions() {
 
       {/* Metric cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <MetricCard label="MAE" value={aggMetrics?.mae?.toFixed(2)} unit="veh" icon={Target} color="#f97316" />
-        <MetricCard label="RMSE" value={aggMetrics?.rmse?.toFixed(2)} unit="veh" icon={Gauge} color="#3b82f6" />
-        <MetricCard label="Baseline MAE" value={aggMetrics?.baseline_mae?.toFixed(2)} unit="veh" icon={Layers} color="#8b5cf6" />
-        <MetricCard label="Congestion Match" value={congestionRate !== null ? `${congestionRate}%` : '—'} icon={Brain} color="#22c55e" />
+        <MetricCard label="MAE" value={aggMetrics?.mae?.toFixed(2)} unit="veh" icon={Target} color="#f97316"
+          tooltip="Mean Absolute Error. Average absolute difference between predicted and actual vehicle counts. Lower is better." />
+        <MetricCard label="RMSE" value={aggMetrics?.rmse?.toFixed(2)} unit="veh" icon={Gauge} color="#3b82f6"
+          tooltip="Root Mean Square Error. Penalizes large errors more heavily than MAE. Lower is better." />
+        <MetricCard label="Baseline MAE" value={aggMetrics?.baseline_mae?.toFixed(2)} unit="veh" icon={Layers} color="#8b5cf6"
+          tooltip="MAE of a naive predictor that assumes the next value equals the current value. The model should outperform this." />
+        <MetricCard label="Congestion Match" value={congestionRate !== null ? `${congestionRate}%` : '—'} icon={Brain} color="#22c55e"
+          tooltip="Percentage of predictions where the congestion level (High/Medium/Low) matches the actual level." />
       </div>
 
       {/* Training rows */}
@@ -178,9 +186,18 @@ export default function Predictions() {
         <div className="flex flex-wrap gap-3 text-[12px]" style={{ color: 'var(--text-secondary)' }}>
           <span>Model: <strong style={{ color: 'var(--text-primary)' }}>{aggMetrics.model_name}</strong></span>
           <span>Version: <strong style={{ color: 'var(--text-primary)' }}>{aggMetrics.model_version || '—'}</strong></span>
-          <span>Horizon: <strong style={{ color: 'var(--text-primary)' }}>{aggMetrics.horizon_minutes} min</strong></span>
-          <span>Training rows: <strong style={{ color: 'var(--text-primary)' }}>{aggMetrics.num_training_rows?.toLocaleString() || '—'}</strong></span>
-          <span>Test rows: <strong style={{ color: 'var(--text-primary)' }}>{aggMetrics.num_test_rows?.toLocaleString() || '—'}</strong></span>
+          <span>
+            Horizon: <strong style={{ color: 'var(--text-primary)' }}>{aggMetrics.horizon_minutes} min</strong>
+            <InfoTooltip text="How far into the future the model predicts. A 15-minute horizon means predicting traffic 15 minutes from now." />
+          </span>
+          <span>
+            Training rows: <strong style={{ color: 'var(--text-primary)' }}>{aggMetrics.num_training_rows?.toLocaleString() || '—'}</strong>
+            <InfoTooltip text="Number of historical observations used to train the model." />
+          </span>
+          <span>
+            Test rows: <strong style={{ color: 'var(--text-primary)' }}>{aggMetrics.num_test_rows?.toLocaleString() || '—'}</strong>
+            <InfoTooltip text="Number of observations held back for validation after training." />
+          </span>
         </div>
       )}
 
