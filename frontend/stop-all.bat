@@ -1,4 +1,7 @@
 @echo off
+set NO_PAUSE=0
+if /i "%~1"=="--no-pause" set NO_PAUSE=1
+
 echo ============================================
 echo   Stopping all Traffic Analytics services
 echo ============================================
@@ -77,4 +80,4 @@ if /i "%STOP_MINIKUBE%"=="y" (
     )
 )
 echo.
-pause
+if %NO_PAUSE%==0 pause

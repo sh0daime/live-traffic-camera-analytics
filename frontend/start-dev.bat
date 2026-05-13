@@ -29,11 +29,11 @@ echo.
 REM --- Check / Start minikube ---
 echo [Check] Verifying minikube status...
 minikube status | findstr "Running" >nul 2>&1
-if %ERRORLEVEL% NEQ 0 (
+if !ERRORLEVEL! NEQ 0 (
     echo [Check] minikube is not running. Starting now...
     echo          This may take 30-60 seconds on first boot.
     minikube start
-    if %ERRORLEVEL% NEQ 0 (
+    if !ERRORLEVEL! NEQ 0 (
         echo [ERROR] Failed to start minikube.
         pause
         exit /b 1
@@ -98,6 +98,27 @@ if not exist "%DASHBOARD_DIR%\node_modules" (
 )
 
 echo [OK] All pre-flight checks passed.
+echo.
+
+REM --- Auto-import camera metadata if DB is empty ---
+echo [Check] Checking camera metadata in Postgres...
+cd /d %BACKEND_DIR%
+venv\Scripts\python -c "import psycopg2; conn=psycopg2.connect(host='localhost',port=15432,dbname='traffic_monitoring',user='traffic_user',password='traffic_password'); cur=conn.cursor(); cur.execute('SELECT COUNT(*) FROM traffic_cameras'); print(cur.fetchone()[0]); cur.close(); conn.close()" > %TEMP%\cam_count.txt 2>nul
+set /p CAM_COUNT=<%TEMP%\cam_count.txt
+del %TEMP%\cam_count.txt >nul 2>&1
+
+if "%CAM_COUNT%"=="0" (
+    echo [Action] No cameras found in DB. Importing from XML...
+    cd /d %PROJECT_ROOT%
+    %BACKEND_DIR%\venv\Scripts\python ingestion\import_camera_metadata.py --xml-file data\Traffic_Camera_Locations_En.xml --db-host localhost --db-port 15432
+    if %ERRORLEVEL% NEQ 0 (
+        echo [WARN] Camera metadata import failed. Map may be empty.
+    ) else (
+        echo [OK] Camera metadata imported.
+    )
+) else (
+    echo [OK] %CAM_COUNT% cameras in DB.
+)
 echo.
 
 :checks_done

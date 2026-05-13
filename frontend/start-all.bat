@@ -23,6 +23,10 @@ echo.
 echo   [3] Full Stack
 echo       - Dev Mode + Poller Mode (everything)
 echo.
+echo   [R] Fresh Start
+echo       - Stop all, clear old data, import cameras,
+echo         generate config, then start Full Stack
+echo.
 echo   [4] Monitoring
 echo       - Deploy Prometheus + Grafana
 echo       - Port-forward Grafana (http://localhost:3001)
@@ -42,11 +46,12 @@ echo.
 echo   [Q] Quit
 echo.
 echo ============================================
-set /p CHOICE="Choose (1-7, S, Q): "
+set /p CHOICE="Choose (1-7, R, S, Q): "
 
 if /i "%CHOICE%"=="1" goto dev_mode
 if /i "%CHOICE%"=="2" goto poller_mode
 if /i "%CHOICE%"=="3" goto full_stack
+if /i "%CHOICE%"=="R" goto fresh_start
 if /i "%CHOICE%"=="4" goto monitoring
 if /i "%CHOICE%"=="5" goto stop_all
 if /i "%CHOICE%"=="6" goto run_prediction
@@ -55,7 +60,7 @@ if /i "%CHOICE%"=="S" goto system_status
 if /i "%CHOICE%"=="Q" goto quit
 
 echo.
-echo [ERROR] Invalid choice. Please enter 1-7, S, or Q.
+echo [ERROR] Invalid choice. Please enter 1-7, R, S, or Q.
 timeout /t 2 /nobreak >nul
 goto menu
 
@@ -100,11 +105,182 @@ echo.
 pause
 goto menu
 
+:fresh_start
+echo.
+echo ============================================
+echo   Fresh Start
+echo ============================================
+echo.
+echo This will:
+echo   1. Stop all running services
+echo   2. Optionally clear old observation data
+echo   3. Import camera metadata from XML (if missing)
+echo   4. Generate camera config from XML (if missing)
+echo   5. Deploy MinIO snapshot storage (if missing)
+echo   6. Deploy Spark prediction CronJob (if missing)
+echo   7. Deploy HPA autoscaling for YOLO (if missing)
+echo   8. Start Dev Mode + Poller Mode
+echo.
+
+set /p CONFIRM="Continue? (y/N): "
+if /i not "%CONFIRM%"=="y" goto menu
+
+REM --- Step 1: Stop all ---
+echo.
+echo [1/8] Stopping all services...
+cd /d %~dp0
+call stop-all.bat --no-pause
+timeout /t 2 /nobreak >nul
+
+REM --- Step 2: Start temporary Postgres port-forward ---
+echo.
+echo [2/8] Starting temporary Postgres port-forward...
+start "[Temp] Postgres Port-forward" cmd /k "cd /d %PROJECT_ROOT% && echo [Postgres] Starting port-forward... && kubectl port-forward svc/traffic-postgres 15432:5432"
+timeout /t 3 /nobreak >nul
+
+REM --- Step 3: Check / clear old data ---
+echo.
+echo [3/8] Checking database...
+cd /d %BACKEND_DIR%
+venv\Scripts\python -c "import psycopg2; conn=psycopg2.connect(host='localhost',port=15432,dbname='traffic_monitoring',user='traffic_user',password='traffic_password'); cur=conn.cursor(); cur.execute('SELECT COUNT(*) FROM traffic_observations'); print(cur.fetchone()[0]); cur.close(); conn.close()" > %TEMP%\obs_count.txt 2>nul
+set /p OBS_COUNT=<%TEMP%\obs_count.txt
+del %TEMP%\obs_count.txt >nul 2>&1
+
+if "%OBS_COUNT%"=="0" (
+    echo [OK] No old observation data.
+) else (
+    echo [INFO] Found %OBS_COUNT% observation rows.
+    set /p CLEAR_OBS="Clear ALL old observation data? (y/N): "
+    if /i "!CLEAR_OBS!"=="y" (
+        cd /d %BACKEND_DIR%
+        venv\Scripts\python -c "import psycopg2; conn=psycopg2.connect(host='localhost',port=15432,dbname='traffic_monitoring',user='traffic_user',password='traffic_password'); cur=conn.cursor(); cur.execute('DELETE FROM traffic_observations'); conn.commit(); print(f'Deleted {cur.rowcount} rows.'); cur.close(); conn.close()"
+        echo [OK] Old observations cleared.
+    )
+)
+
+REM --- Step 3: Import camera metadata ---
+echo.
+echo [4/8] Checking camera metadata...
+cd /d %BACKEND_DIR%
+venv\Scripts\python -c "import psycopg2; conn=psycopg2.connect(host='localhost',port=15432,dbname='traffic_monitoring',user='traffic_user',password='traffic_password'); cur=conn.cursor(); cur.execute('SELECT COUNT(*) FROM traffic_cameras'); print(cur.fetchone()[0]); cur.close(); conn.close()" > %TEMP%\cam_count.txt 2>nul
+set /p CAM_COUNT=<%TEMP%\cam_count.txt
+del %TEMP%\cam_count.txt >nul 2>&1
+
+if "%CAM_COUNT%"=="0" (
+    echo [Action] Importing camera metadata from XML...
+    cd /d %PROJECT_ROOT%
+    %BACKEND_DIR%\venv\Scripts\python ingestion\import_camera_metadata.py --xml-file data\Traffic_Camera_Locations_En.xml --db-host localhost --db-port 15432
+    if !ERRORLEVEL! NEQ 0 (
+        echo [WARN] Camera metadata import failed.
+    ) else (
+        echo [OK] Camera metadata imported.
+    )
+) else (
+    echo [OK] %CAM_COUNT% cameras in DB.
+)
+
+REM --- Step 4: Generate camera config ---
+echo.
+echo [5/8] Checking camera config...
+if not exist "%PROJECT_ROOT%\ingestion\cameras.generated.json" (
+    echo [Action] Generating camera config from XML...
+    cd /d %PROJECT_ROOT%
+    %BACKEND_DIR%\venv\Scripts\python ingestion\generate_camera_config.py --xml-file data\Traffic_Camera_Locations_En.xml --sample 15 --seed 42 --output ingestion\cameras.generated.json
+    if !ERRORLEVEL! NEQ 0 (
+        echo [WARN] Failed to generate camera config.
+    ) else (
+        echo [OK] Camera config generated.
+    )
+) else (
+    echo [OK] Camera config exists.
+)
+
+REM --- Step 6: Deploy MinIO ---
+echo.
+echo [6/8] Checking MinIO snapshot storage...
+kubectl get deployment traffic-minio >nul 2>&1
+if !ERRORLEVEL! NEQ 0 (
+    echo [Action] Deploying MinIO...
+    cd /d %PROJECT_ROOT%
+    kubectl apply -f deploy/minio.yaml
+    if !ERRORLEVEL! NEQ 0 (
+        echo [WARN] MinIO deployment failed.
+    ) else (
+        echo [OK] MinIO deployed.
+        echo [INFO] Waiting for MinIO to start...
+        timeout /t 5 /nobreak >nul
+    )
+) else (
+    echo [OK] MinIO already deployed.
+)
+
+REM --- Step 7: Deploy Spark CronJob ---
+echo.
+echo [7/8] Checking Spark prediction CronJob...
+kubectl get cronjob traffic-spark-prediction >nul 2>&1
+if !ERRORLEVEL! NEQ 0 (
+    echo [Action] Deploying Spark prediction CronJob...
+    cd /d %PROJECT_ROOT%
+    kubectl apply -f deploy/spark-prediction-cronjob.yaml
+    if !ERRORLEVEL! NEQ 0 (
+        echo [WARN] Spark CronJob deployment failed.
+    ) else (
+        echo [OK] Spark CronJob deployed.
+    )
+) else (
+    echo [OK] Spark CronJob already deployed.
+)
+
+REM --- Step 8: Deploy HPA ---
+echo.
+echo [8/8] Checking HPA autoscaling...
+kubectl get hpa yolo-hpa >nul 2>&1
+if !ERRORLEVEL! NEQ 0 (
+    echo [Action] Deploying YOLO HPA...
+    cd /d %PROJECT_ROOT%
+    kubectl apply -f deploy/yolo-hpa.yaml
+    if !ERRORLEVEL! NEQ 0 (
+        echo [WARN] HPA deployment failed.
+    ) else (
+        echo [OK] HPA deployed.
+    )
+) else (
+    echo [OK] HPA already deployed.
+)
+
+REM --- Step 9: Close temp port-forward and start Full Stack ---
+echo.
+echo [9/9] Closing temp port-forward, starting Full Stack...
+taskkill /FI "WINDOWTITLE eq [Temp] Postgres Port-forward*" /F /T >nul 2>&1
+timeout /t 1 /nobreak >nul
+start "Dev Mode" cmd /k "cd /d %~dp0 && start-dev.bat"
+timeout /t 3 /nobreak >nul
+start "Poller Mode" cmd /k "cd /d %~dp0 && start-poller.bat"
+echo.
+echo ============================================
+echo   Fresh Start Complete!
+echo ============================================
+echo.
+echo   Frontend : http://localhost:3000
+echo   Backend  : http://127.0.0.1:8000
+echo   Postgres : localhost:15432
+echo   OpenFaaS : http://localhost:8080
+echo   MinIO    : traffic-minio:9000 (inside cluster)
+echo.
+echo [Next Steps]
+echo   1. Wait ~30s for first camera snapshots
+echo   2. Map shows active cameras only (colorful markers) with coverage context
+echo   3. Predictions will auto-generate via CronJob once enough data is collected (~5-10 min)
+echo   4. Snapshots are enabled by default (MinIO + OpenFaaS auto-redeployed on poller start)
+echo.
+pause
+goto menu
+
 :monitoring
 echo.
 echo [Check] Looking for Grafana...
 kubectl get svc grafana -n monitoring >nul 2>&1
-if %ERRORLEVEL% EQU 0 (
+if !ERRORLEVEL! EQU 0 (
     echo [OK] Grafana already deployed.
     goto grafana_portforward
 )
@@ -141,12 +317,12 @@ goto menu
 :run_prediction
 echo.
 echo [Check] Looking for Spark prediction CronJob...
-kubectl get cronjob traffic-prediction >nul 2>&1
-if %ERRORLEVEL% NEQ 0 (
+kubectl get cronjob traffic-spark-prediction >nul 2>&1
+if !ERRORLEVEL! NEQ 0 (
     echo [INFO] CronJob not found. Deploying first...
     cd /d %PROJECT_ROOT%
     kubectl apply -f deploy/spark-prediction-cronjob.yaml
-    if %ERRORLEVEL% NEQ 0 (
+    if !ERRORLEVEL! NEQ 0 (
         echo [ERROR] Failed to deploy prediction CronJob.
         pause
         goto menu
@@ -156,11 +332,11 @@ if %ERRORLEVEL% NEQ 0 (
 )
 
 echo [Launch] Triggering one-time prediction job...
-kubectl create job manual-prediction --from=cronjob/traffic-prediction >nul 2>&1
-if %ERRORLEVEL% EQU 0 (
+kubectl create job manual-prediction --from=cronjob/traffic-spark-prediction >nul 2>&1
+if !ERRORLEVEL! EQU 0 (
     echo [OK] Job started.
     echo   Check status: kubectl get jobs
-echo   Check logs  : kubectl logs job/manual-prediction
+    echo   Check logs  : kubectl logs job/manual-prediction
 ) else (
     echo [WARN] Job may already exist. Try deleting it first:
     echo     kubectl delete job manual-prediction
@@ -170,15 +346,15 @@ goto menu
 
 :schedule
 echo.
-kubectl get cronjob traffic-prediction >nul 2>&1
-if %ERRORLEVEL% EQU 0 (
+kubectl get cronjob traffic-spark-prediction >nul 2>&1
+if !ERRORLEVEL! EQU 0 (
     echo [Status] Prediction CronJob is ACTIVE.
     echo.
-    kubectl get cronjob traffic-prediction
+    kubectl get cronjob traffic-spark-prediction
     echo.
     set /p DISABLE="Disable hourly prediction? (y/N): "
     if /i "%DISABLE%"=="y" (
-        kubectl delete cronjob traffic-prediction
+        kubectl delete cronjob traffic-spark-prediction
         echo [OK] CronJob deleted.
     )
 ) else (
@@ -202,33 +378,33 @@ echo.
 
 echo [YOLO Serving]
 kubectl get deployment yolo-deployment -o custom-columns="REPLICAS:.spec.replicas,AVAILABLE:.status.availableReplicas" --no-headers 2>nul
-if %ERRORLEVEL% NEQ 0 echo   Not deployed. Run: kubectl apply -f deploy/yolo.yaml
+if !ERRORLEVEL! NEQ 0 echo   Not deployed. Run: kubectl apply -f deploy/yolo.yaml
 
 echo.
 echo [HPA Autoscaler]
 kubectl get hpa yolo-hpa --no-headers 2>nul
-if %ERRORLEVEL% NEQ 0 echo   Not deployed. Run: kubectl apply -f deploy/yolo-hpa.yaml
+if !ERRORLEVEL! NEQ 0 echo   Not deployed. Run: kubectl apply -f deploy/yolo-hpa.yaml
 
 echo.
 echo [OpenFaaS Gateway]
 kubectl get pods -n openfaas -l app=gateway -o custom-columns="STATUS:.status.phase" --no-headers 2>nul
-if %ERRORLEVEL% NEQ 0 echo   Not found
+if !ERRORLEVEL! NEQ 0 echo   Not found
 
 echo.
 echo [Postgres]
 kubectl get pods -l app=postgres -o custom-columns="STATUS:.status.phase" --no-headers 2>nul
-if %ERRORLEVEL% NEQ 0 echo   Not found
+if !ERRORLEVEL! NEQ 0 echo   Not found
 
 echo.
 echo [Prediction CronJob]
-kubectl get cronjob traffic-prediction --no-headers 2>nul
-if %ERRORLEVEL% NEQ 0 echo   Not deployed
+kubectl get cronjob traffic-spark-prediction --no-headers 2>nul
+if !ERRORLEVEL! NEQ 0 echo   Not deployed
 
 echo.
 echo [Recent Observations]
 cd /d %BACKEND_DIR%
 venv\Scripts\python -c "import psycopg2; conn=psycopg2.connect(host='localhost',port=15432,dbname='traffic_monitoring',user='traffic_user',password='traffic_password'); cur=conn.cursor(); cur.execute('SELECT COUNT(*), MAX(captured_at) FROM traffic_observations'); r=cur.fetchone(); print(f'  Total: {r[0]:,} rows'); print(f'  Latest: {r[1]}'); cur.close(); conn.close()" 2>nul
-if %ERRORLEVEL% NEQ 0 echo   DB not reachable (is Postgres port-forward running?)
+if !ERRORLEVEL! NEQ 0 echo   DB not reachable (is Postgres port-forward running?)
 
 echo.
 pause
