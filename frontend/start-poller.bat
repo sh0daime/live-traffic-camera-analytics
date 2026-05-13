@@ -141,26 +141,14 @@ if not exist "%CAMERA_CONFIG%" (
 echo [OK] Camera config: %CAMERA_CONFIG%
 echo.
 
-REM --- Ask to clear fake data ---
-echo [Action] Database cleanup
-echo   This poller will ingest REAL traffic data from HK cameras.
-echo   You currently have demo data ^(FAKE-* cameras^) in the database.
-echo.
-set /p CLEAR="Clear all existing fake data before starting? (y/N): "
-echo.
-
-if /i "%CLEAR%"=="y" (
-    echo [Action] Clearing fake data...
-    cd /d %BACKEND_DIR%
-    venv\Scripts\python clear_fake_data.py
-    if !ERRORLEVEL! NEQ 0 (
-        echo [ERROR] Failed to clear fake data.
-        pause
-        exit /b 1
-    )
-    echo [OK] Fake data cleared.
-    echo.
+REM --- Auto-clear fake data if present ---
+echo [Action] Checking for fake data...
+cd /d %BACKEND_DIR%
+venv\Scripts\python clear_fake_data.py --auto
+if !ERRORLEVEL! NEQ 0 (
+    echo [WARN] Failed to auto-clear fake data. Continuing anyway.
 )
+echo.
 
 REM --- Ensure requests library is available (use venv python) ---
 cd /d %PROJECT_ROOT%

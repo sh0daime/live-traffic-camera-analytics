@@ -14,6 +14,7 @@ After running this, populate with real data:
     python camera_poller.py --camera-config cameras.example.json --iterations 10 --interval-sec 30
 """
 
+import argparse
 import os
 import psycopg2
 
@@ -27,6 +28,10 @@ DB_CONFIG = {
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Clear fake observation data from Postgres.")
+    parser.add_argument("--auto", action="store_true", help="Skip confirmation prompt (for scripted use)")
+    args = parser.parse_args()
+
     print("[clear] Connecting to Postgres...")
     conn = psycopg2.connect(**DB_CONFIG)
     cur = conn.cursor()
@@ -47,12 +52,13 @@ def main():
         conn.close()
         return
 
-    confirm = input(f"Delete {fake_count} fake observation rows? [y/N]: ")
-    if confirm.strip().lower() != 'y':
-        print("[clear] Aborted.")
-        cur.close()
-        conn.close()
-        return
+    if not args.auto:
+        confirm = input(f"Delete {fake_count} fake observation rows? [y/N]: ")
+        if confirm.strip().lower() != 'y':
+            print("[clear] Aborted.")
+            cur.close()
+            conn.close()
+            return
 
     cur.execute("DELETE FROM traffic_observations WHERE camera_id LIKE 'FAKE-%'")
     deleted = cur.rowcount
@@ -65,7 +71,8 @@ def main():
     conn.close()
 
     print(f"[clear] Deleted {deleted} rows. {remaining} observations remaining.")
-    print("[clear] Next step: run camera_poller.py to insert real data.")
+    if not args.auto:
+        print("[clear] Next step: run camera_poller.py to insert real data.")
 
 
 if __name__ == "__main__":
