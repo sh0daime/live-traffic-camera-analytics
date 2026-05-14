@@ -5,20 +5,21 @@ export function getRecommendedGranularity(hours) {
   return '1h';
 }
 
+// Thresholds aligned with seed_predictions.py: Low≤10, Moderate≤25, High≤40, Severe>40
 export function trafficColor(count) {
   if (!count && count !== 0) return '#64748b';
-  if (count > 150) return '#dc2626';
-  if (count > 80)  return '#f97316';
-  if (count > 30)  return '#f59e0b';
+  if (count > 40)  return '#dc2626';
+  if (count > 25)  return '#f97316';
+  if (count > 10)  return '#f59e0b';
   return '#22c55e';
 }
 
 export function trafficLabel(count) {
   if (!count && count !== 0) return { label: 'Unknown', color: '#64748b', bg: 'rgba(100,116,139,0.12)' };
-  if (count > 150) return { label: 'Heavy',    color: '#dc2626', bg: 'rgba(220,38,38,0.12)' };
-  if (count > 80)  return { label: 'Moderate', color: '#f97316', bg: 'rgba(249,115,22,0.12)' };
-  if (count > 30)  return { label: 'Light',    color: '#f59e0b', bg: 'rgba(245,158,11,0.12)' };
-  return                  { label: 'Free',     color: '#22c55e', bg: 'rgba(34,197,94,0.12)' };
+  if (count > 40)  return { label: 'Severe',  color: '#dc2626', bg: 'rgba(220,38,38,0.12)' };
+  if (count > 25)  return { label: 'High',    color: '#f97316', bg: 'rgba(249,115,22,0.12)' };
+  if (count > 10)  return { label: 'Moderate', color: '#f59e0b', bg: 'rgba(245,158,11,0.12)' };
+  return                  { label: 'Low',     color: '#22c55e', bg: 'rgba(34,197,94,0.12)' };
 }
 
 export function formatDate(iso) {

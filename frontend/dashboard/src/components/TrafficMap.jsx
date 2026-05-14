@@ -49,9 +49,10 @@ export default function TrafficMap() {
     ];
   }, [cameras]);
 
-  const heavy = cameras.filter(c => (c.latest_count || 0) > 150).length;
-  const moderate = cameras.filter(c => (c.latest_count || 0) > 80 && (c.latest_count || 0) <= 150).length;
-  const light = cameras.filter(c => (c.latest_count || 0) <= 80).length;
+  const severe = cameras.filter(c => (c.latest_count || 0) > 40).length;
+  const high = cameras.filter(c => (c.latest_count || 0) > 25 && (c.latest_count || 0) <= 40).length;
+  const moderate = cameras.filter(c => (c.latest_count || 0) > 10 && (c.latest_count || 0) <= 25).length;
+  const low = cameras.filter(c => (c.latest_count || 0) <= 10).length;
 
   return (
     <div>
@@ -104,9 +105,10 @@ export default function TrafficMap() {
       {/* Legend */}
       <div className="flex flex-wrap gap-2 mb-4">
         {[
-          { color: '#dc2626', label: 'Heavy',    count: heavy },
-          { color: '#f97316', label: 'Moderate', count: moderate },
-          { color: '#22c55e', label: 'Light',    count: light },
+          { color: '#dc2626', label: 'Severe',  count: severe },
+          { color: '#f97316', label: 'High',    count: high },
+          { color: '#f59e0b', label: 'Moderate', count: moderate },
+          { color: '#22c55e', label: 'Low',     count: low },
         ].map(({ color, label, count }) => (
           <div key={label}
                className="flex items-center gap-2 rounded-lg px-3 py-1.5 border text-[12px]"
