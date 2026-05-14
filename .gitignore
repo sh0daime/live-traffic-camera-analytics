@@ -11,6 +11,7 @@ kubectl
 openfaas/build/
 openfaas/template/
 openfaas/.secrets/
+openfaas/stack.yaml.local
 
 # generated local camera configs
 ingestion/cameras.generated.json

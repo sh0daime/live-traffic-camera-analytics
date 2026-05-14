@@ -1,6 +1,9 @@
 @echo off
 setlocal EnableDelayedExpansion
 
+REM --- Port configuration (edit ports.bat to change) ---
+call "%~dp0ports.bat"
+
 echo ============================================
 echo   Traffic Camera Poller - Real Data Ingestion
 echo ============================================
@@ -9,7 +12,7 @@ echo.
 set SCRIPT_DIR=%~dp0
 set PROJECT_ROOT=%SCRIPT_DIR%..
 set BACKEND_DIR=%SCRIPT_DIR%backend
-set FUNCTION_URL=http://127.0.0.1:8081/function/image-pipeline
+set FUNCTION_URL=http://127.0.0.1:%PORT_OPENFAAS%/function/image-pipeline
 
 REM --- Check minikube ---
 echo [Check] Verifying minikube...
@@ -62,31 +65,31 @@ echo.
 REM --- Detect OpenFaaS endpoint ---
 echo [Check] Looking for OpenFaaS gateway...
 
-curl -s http://127.0.0.1:8081/ >nul 2>&1
+curl -s http://127.0.0.1:%PORT_OPENFAAS%/ >nul 2>&1
 if %ERRORLEVEL% EQU 0 (
-    echo [OK] Found local gateway at 127.0.0.1:8081
+    echo [OK] Found local gateway at 127.0.0.1:%PORT_OPENFAAS%
     goto openfaas_ok
 )
 
 REM Not reachable - auto-start port-forward
 echo   Gateway not reachable. Starting port-forward...
 
-REM Kill stale processes on both 8080 and 8081
-for %%P in (8080 8081) do (
+REM Kill stale processes on OpenFaaS port (old and new)
+for %%P in (8080 !PORT_OPENFAAS!) do (
     for /f "tokens=5" %%a in ('netstat -ano 2^>nul ^| findstr ":%%P " ^| findstr "LISTENING ESTABLISHED"') do (
         taskkill /PID %%a /F >nul 2>&1
     )
 )
 timeout /t 1 /nobreak >nul
 
-start "[0] OpenFaaS Port-forward" cmd /k "echo [OpenFaaS] Starting port-forward on 8081... && kubectl port-forward -n openfaas svc/gateway 8081:8080"
+start "[0] OpenFaaS Port-forward" cmd /k "echo [OpenFaaS] Starting port-forward on !PORT_OPENFAAS!... && kubectl port-forward -n openfaas svc/gateway !PORT_OPENFAAS!:%K8S_OPENFAAS_PORT%"
 echo   Waiting for port-forward to establish...
 timeout /t 4 /nobreak >nul
 
 REM Retry
-curl -s http://127.0.0.1:8081/ >nul 2>&1
+curl -s http://127.0.0.1:%PORT_OPENFAAS%/ >nul 2>&1
 if %ERRORLEVEL% EQU 0 (
-    echo [OK] Port-forward established on 127.0.0.1:8081
+    echo [OK] Port-forward established on 127.0.0.1:%PORT_OPENFAAS%
     goto openfaas_ok
 )
 
@@ -104,11 +107,17 @@ exit /b 1
 echo.
 
 REM --- Ensure OpenFaaS function is up-to-date (snapshots, etc.) ---
-echo [Check] Ensuring OpenFaaS image-pipeline config is current...
+echo [Check] Generating stack from ports.bat ...
+call "%~dp0generate-stack.bat"
+if %ERRORLEVEL% NEQ 0 (
+    echo [WARN] generate-stack.bat failed. Using existing stack.generated.yaml.
+)
+
+echo [Check] Deploying OpenFaaS image-pipeline ...
 faas-cli version >nul 2>&1
 if %ERRORLEVEL% EQU 0 (
     cd /d %PROJECT_ROOT%\openfaas
-    faas-cli deploy -f stack.yaml >nul 2>&1
+    faas-cli deploy -f stack.yaml.local >nul 2>&1
     if %ERRORLEVEL% EQU 0 (
         echo [OK] OpenFaaS function deployed / updated.
     ) else (
@@ -118,7 +127,7 @@ if %ERRORLEVEL% EQU 0 (
 ) else (
     echo [INFO] faas-cli not found. Skipping auto-deploy.
     echo   To update the function manually, install faas-cli and run:
-    echo     cd openfaas ^&^& faas-cli deploy -f stack.yaml
+    echo     cd openfaas ^&^& generate-stack.bat ^&^& faas-cli deploy -f stack.yaml.local
 )
 echo.
 
@@ -138,7 +147,7 @@ if not exist "%PROJECT_ROOT%\ingestion\cameras.generated.json" (
 REM --- Auto-import camera metadata if DB is empty ---
 echo [Check] Checking camera metadata in Postgres...
 cd /d %BACKEND_DIR%
-%BACKEND_DIR%\venv\Scripts\python -c "import psycopg2; conn=psycopg2.connect(host='localhost',port=15432,dbname='traffic_monitoring',user='traffic_user',password='traffic_password'); cur=conn.cursor(); cur.execute('SELECT COUNT(*) FROM traffic_cameras'); print(cur.fetchone()[0]); cur.close(); conn.close()" > %TEMP%\cam_count.txt 2>nul
+%BACKEND_DIR%\venv\Scripts\python -c "import psycopg2; conn=psycopg2.connect(host='localhost',port=%PORT_POSTGRES%,dbname='traffic_monitoring',user='traffic_user',password='traffic_password'); cur=conn.cursor(); cur.execute('SELECT COUNT(*) FROM traffic_cameras'); print(cur.fetchone()[0]); cur.close(); conn.close()" > %TEMP%\cam_count.txt 2>nul
 set "CAM_COUNT="
 set /p CAM_COUNT=<%TEMP%\cam_count.txt
 del %TEMP%\cam_count.txt >nul 2>&1
@@ -147,7 +156,7 @@ if not defined CAM_COUNT set "CAM_COUNT=0"
 if "%CAM_COUNT%"=="0" (
     echo [Action] No cameras found in DB. Importing from XML...
     cd /d %PROJECT_ROOT%
-    %BACKEND_DIR%\venv\Scripts\python ingestion\import_camera_metadata.py --xml-file data\Traffic_Camera_Locations_En.xml --db-host localhost --db-port 15432
+    %BACKEND_DIR%\venv\Scripts\python ingestion\import_camera_metadata.py --xml-file data\Traffic_Camera_Locations_En.xml --db-host localhost --db-port %PORT_POSTGRES%
     if !ERRORLEVEL! NEQ 0 (
         echo [WARN] Camera metadata import failed. Map may be empty.
     ) else (

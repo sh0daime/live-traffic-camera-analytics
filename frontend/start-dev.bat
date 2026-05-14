@@ -1,6 +1,9 @@
 @echo off
 setlocal EnableDelayedExpansion
 
+REM --- Port configuration (edit ports.bat to change) ---
+call "%~dp0ports.bat"
+
 set SKIP_CHECKS=0
 if "%~1"=="--skip-checks" set SKIP_CHECKS=1
 
@@ -134,7 +137,7 @@ echo.
 REM --- Auto-import camera metadata if DB is empty ---
 echo [Check] Checking camera metadata in Postgres...
 cd /d %BACKEND_DIR%
-venv\Scripts\python -c "import psycopg2; conn=psycopg2.connect(host='localhost',port=15432,dbname='traffic_monitoring',user='traffic_user',password='traffic_password'); cur=conn.cursor(); cur.execute('SELECT COUNT(*) FROM traffic_cameras'); print(cur.fetchone()[0]); cur.close(); conn.close()" > %TEMP%\cam_count.txt 2>nul
+venv\Scripts\python -c "import psycopg2; conn=psycopg2.connect(host='localhost',port=%PORT_POSTGRES%,dbname='traffic_monitoring',user='traffic_user',password='traffic_password'); cur=conn.cursor(); cur.execute('SELECT COUNT(*) FROM traffic_cameras'); print(cur.fetchone()[0]); cur.close(); conn.close()" > %TEMP%\cam_count.txt 2>nul
 set "CAM_COUNT="
 set /p CAM_COUNT=<%TEMP%\cam_count.txt
 del %TEMP%\cam_count.txt >nul 2>&1
@@ -143,7 +146,7 @@ if not defined CAM_COUNT set "CAM_COUNT=0"
 if "%CAM_COUNT%"=="0" (
     echo [Action] No cameras found in DB. Importing from XML...
     cd /d %PROJECT_ROOT%
-    %BACKEND_DIR%\venv\Scripts\python ingestion\import_camera_metadata.py --xml-file data\Traffic_Camera_Locations_En.xml --db-host localhost --db-port 15432
+    %BACKEND_DIR%\venv\Scripts\python ingestion\import_camera_metadata.py --xml-file data\Traffic_Camera_Locations_En.xml --db-host localhost --db-port %PORT_POSTGRES%
     if %ERRORLEVEL% NEQ 0 (
         echo [WARN] Camera metadata import failed. Map may be empty.
     ) else (
@@ -162,24 +165,24 @@ echo.
 REM --- Helper: Kill kubectl port-forward processes by matching the service ---
 REM This ensures old port-forwards don't block new ones after reboot or re-run
 echo [Cleanup] Stopping any stale port-forwards...
-for /f "tokens=5" %%a in ('netstat -ano 2^>nul ^| findstr ":15432 " ^| findstr "LISTENING"') do (
+for /f "tokens=5" %%a in ('netstat -ano 2^>nul ^| findstr ":%PORT_POSTGRES% " ^| findstr "LISTENING"') do (
     taskkill /PID %%a /F >nul 2>&1
-    echo   [OK] Killed stale process on 15432
+    echo   [OK] Killed stale process on %PORT_POSTGRES%
 )
-for /f "tokens=5" %%a in ('netstat -ano 2^>nul ^| findstr ":9002 " ^| findstr "LISTENING"') do (
+for /f "tokens=5" %%a in ('netstat -ano 2^>nul ^| findstr ":%PORT_MINIO_API% " ^| findstr "LISTENING"') do (
     taskkill /PID %%a /F >nul 2>&1
-    echo   [OK] Killed stale process on 9002
+    echo   [OK] Killed stale process on %PORT_MINIO_API%
 )
-for /f "tokens=5" %%a in ('netstat -ano 2^>nul ^| findstr ":9003 " ^| findstr "LISTENING"') do (
+for /f "tokens=5" %%a in ('netstat -ano 2^>nul ^| findstr ":%PORT_MINIO_CONSOLE% " ^| findstr "LISTENING"') do (
     taskkill /PID %%a /F >nul 2>&1
-    echo   [OK] Killed stale process on 9003
+    echo   [OK] Killed stale process on %PORT_MINIO_CONSOLE%
 )
 
 timeout /t 1 /nobreak >nul
 
-start "[1] Postgres Port-forward" cmd /k "cd /d %PROJECT_ROOT% && echo [Postgres] Starting port-forward... && kubectl port-forward svc/traffic-postgres 15432:5432"
+start "[1] Postgres Port-forward" cmd /k "cd /d %PROJECT_ROOT% && echo [Postgres] Starting port-forward... && kubectl port-forward svc/traffic-postgres %PORT_POSTGRES%:%K8S_POSTGRES_PORT%"
 
-start "[2] MinIO Port-forward" cmd /k "cd /d %PROJECT_ROOT% && echo [MinIO] Starting port-forward... && kubectl port-forward svc/traffic-minio 9002:9000 9003:9001"
+start "[2] MinIO Port-forward" cmd /k "cd /d %PROJECT_ROOT% && echo [MinIO] Starting port-forward... && kubectl port-forward svc/traffic-minio %PORT_MINIO_API%:%K8S_MINIO_API_PORT% %PORT_MINIO_CONSOLE%:%K8S_MINIO_CONSOLE_PORT%"
 
 timeout /t 2 /nobreak >nul
 
@@ -200,8 +203,8 @@ echo ============================================
 echo   All 4 terminals launched successfully!
 echo ============================================
 echo.
-echo   Postgres : localhost:15432  ->  K8s:5432
-echo   MinIO    : localhost:9002   ->  K8s:9000 (snapshots)
+echo   Postgres : localhost:%PORT_POSTGRES%  ->  K8s:%K8S_POSTGRES_PORT%
+echo   MinIO    : localhost:%PORT_MINIO_API%   ->  K8s:%K8S_MINIO_API_PORT% (snapshots)
 echo   Backend  : http://127.0.0.1:8000
 echo   Frontend : http://localhost:3000
 echo.

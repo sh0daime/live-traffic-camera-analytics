@@ -1,6 +1,9 @@
 @echo off
 setlocal EnableDelayedExpansion
 
+REM --- Port configuration (edit ports.bat to change) ---
+call "%~dp0ports.bat"
+
 set SCRIPT_DIR=%~dp0
 set PROJECT_ROOT=%SCRIPT_DIR%..
 set BACKEND_DIR=%SCRIPT_DIR%backend
@@ -12,12 +15,12 @@ echo   Traffic Analytics - Launch Menu
 echo ============================================
 echo.
 echo   [1] Dev Mode
-echo       - Postgres port-forward (localhost:15432)
+echo       - Postgres port-forward (localhost:%PORT_POSTGRES%)
 echo       - FastAPI Backend (http://127.0.0.1:8000)
 echo       - React Frontend (http://localhost:3000)
 echo.
 echo   [2] Poller Mode
-echo       - OpenFaaS port-forward (localhost:8081)
+echo       - OpenFaaS port-forward (localhost:%PORT_OPENFAAS%)
 echo       - Camera Poller (real traffic data)
 echo.
 echo   [3] Full Stack
@@ -29,7 +32,7 @@ echo         generate config, then start Full Stack
 echo.
 echo   [4] Monitoring
 echo       - Deploy Prometheus + Grafana
-echo       - Port-forward Grafana (http://localhost:3001)
+echo       - Port-forward Grafana (http://localhost:%PORT_GRAFANA%)
 echo.
 echo   [5] Stop All
 echo       - Kill all terminals and background processes
@@ -72,7 +75,7 @@ echo [OK] Dev Mode launched in new window.
 echo.
 echo   Frontend : http://localhost:3000
 echo   Backend  : http://127.0.0.1:8000
-echo   Postgres : localhost:15432
+echo   Postgres : localhost:%PORT_POSTGRES%
 echo.
 pause
 goto menu
@@ -83,7 +86,7 @@ echo [Launch] Starting Poller Mode...
 start "Poller Mode" cmd /k "cd /d %~dp0 && start-poller.bat"
 echo [OK] Poller Mode launched in new window.
 echo.
-echo   OpenFaaS : http://localhost:8081
+echo   OpenFaaS : http://localhost:%PORT_OPENFAAS%
 echo   Note     : Auto-clears fake data on start (--auto).
 echo.
 pause
@@ -99,8 +102,8 @@ echo [OK] Both Dev Mode and Poller Mode launched.
 echo.
 echo   Frontend : http://localhost:3000
 echo   Backend  : http://127.0.0.1:8000
-echo   Postgres : localhost:15432
-echo   OpenFaaS : http://localhost:8081
+echo   Postgres : localhost:%PORT_POSTGRES%
+echo   OpenFaaS : http://localhost:%PORT_OPENFAAS%
 echo.
 pause
 goto menu
@@ -136,7 +139,7 @@ timeout /t 3 /nobreak >nul
 REM --- Step 1b: Aggressively free up ports (kubectl processes may linger) ---
 echo.
 echo [1b/9] Clearing stale port-forwards...
-for %%P in (15432 9000 9001 9002 9003 8080) do (
+for %%P in (!PORT_POSTGRES! !PORT_MINIO_API! !PORT_MINIO_CONSOLE! !PORT_OPENFAAS!) do (
     for /f "tokens=5" %%a in ('netstat -ano 2^>nul ^| findstr ":%%P " ^| findstr "LISTENING ESTABLISHED"') do (
         taskkill /PID %%a /F >nul 2>&1
     )
@@ -169,14 +172,14 @@ echo [OK] Kubernetes cluster is accessible.
 REM --- Step 2: Start temporary Postgres port-forward ---
 echo.
 echo [2/9] Starting temporary Postgres port-forward...
-start "[Temp] Postgres Port-forward" cmd /k "cd /d %PROJECT_ROOT% && echo [Postgres] Starting port-forward... && kubectl port-forward svc/traffic-postgres 15432:5432"
+start "[Temp] Postgres Port-forward" cmd /k "cd /d %PROJECT_ROOT% && echo [Postgres] Starting port-forward... && kubectl port-forward svc/traffic-postgres %PORT_POSTGRES%:%K8S_POSTGRES_PORT%"
 timeout /t 3 /nobreak >nul
 
 REM --- Step 3: Check / clear old data ---
 echo.
 echo [3/9] Checking database...
 cd /d %BACKEND_DIR%
-venv\Scripts\python -c "import psycopg2; conn=psycopg2.connect(host='localhost',port=15432,dbname='traffic_monitoring',user='traffic_user',password='traffic_password'); cur=conn.cursor(); cur.execute('SELECT COUNT(*) FROM traffic_observations'); print(cur.fetchone()[0]); cur.close(); conn.close()" > %TEMP%\obs_count.txt 2>nul
+venv\Scripts\python -c "import psycopg2; conn=psycopg2.connect(host='localhost',port=%PORT_POSTGRES%,dbname='traffic_monitoring',user='traffic_user',password='traffic_password'); cur=conn.cursor(); cur.execute('SELECT COUNT(*) FROM traffic_observations'); print(cur.fetchone()[0]); cur.close(); conn.close()" > %TEMP%\obs_count.txt 2>nul
 set "OBS_COUNT="
 set /p OBS_COUNT=<%TEMP%\obs_count.txt
 del %TEMP%\obs_count.txt >nul 2>&1
@@ -189,7 +192,7 @@ if "%OBS_COUNT%"=="0" (
     set /p CLEAR_OBS="Clear ALL old observation data? (y/N): "
     if /i "!CLEAR_OBS!"=="y" (
         cd /d %BACKEND_DIR%
-        venv\Scripts\python -c "import psycopg2; conn=psycopg2.connect(host='localhost',port=15432,dbname='traffic_monitoring',user='traffic_user',password='traffic_password'); cur=conn.cursor(); cur.execute('DELETE FROM traffic_observations'); conn.commit(); print(f'Deleted {cur.rowcount} rows.'); cur.close(); conn.close()"
+        venv\Scripts\python -c "import psycopg2; conn=psycopg2.connect(host='localhost',port=%PORT_POSTGRES%,dbname='traffic_monitoring',user='traffic_user',password='traffic_password'); cur=conn.cursor(); cur.execute('DELETE FROM traffic_observations'); conn.commit(); print(f'Deleted {cur.rowcount} rows.'); cur.close(); conn.close()"
         echo [OK] Old observations cleared.
     )
 )
@@ -198,7 +201,7 @@ REM --- Step 4: Import camera metadata ---
 echo.
 echo [4/9] Checking camera metadata...
 cd /d %BACKEND_DIR%
-venv\Scripts\python -c "import psycopg2; conn=psycopg2.connect(host='localhost',port=15432,dbname='traffic_monitoring',user='traffic_user',password='traffic_password'); cur=conn.cursor(); cur.execute('SELECT COUNT(*) FROM traffic_cameras'); print(cur.fetchone()[0]); cur.close(); conn.close()" > %TEMP%\cam_count.txt 2>nul
+venv\Scripts\python -c "import psycopg2; conn=psycopg2.connect(host='localhost',port=%PORT_POSTGRES%,dbname='traffic_monitoring',user='traffic_user',password='traffic_password'); cur=conn.cursor(); cur.execute('SELECT COUNT(*) FROM traffic_cameras'); print(cur.fetchone()[0]); cur.close(); conn.close()" > %TEMP%\cam_count.txt 2>nul
 set "CAM_COUNT="
 set /p CAM_COUNT=<%TEMP%\cam_count.txt
 del %TEMP%\cam_count.txt >nul 2>&1
@@ -207,7 +210,7 @@ if not defined CAM_COUNT set "CAM_COUNT=0"
 if "%CAM_COUNT%"=="0" (
     echo [Action] Importing camera metadata from XML...
     cd /d %PROJECT_ROOT%
-    %BACKEND_DIR%\venv\Scripts\python ingestion\import_camera_metadata.py --xml-file data\Traffic_Camera_Locations_En.xml --db-host localhost --db-port 15432
+    %BACKEND_DIR%\venv\Scripts\python ingestion\import_camera_metadata.py --xml-file data\Traffic_Camera_Locations_En.xml --db-host localhost --db-port %PORT_POSTGRES%
     if !ERRORLEVEL! NEQ 0 (
         echo [WARN] Camera metadata import failed.
     ) else (
@@ -301,8 +304,8 @@ echo ============================================
 echo.
 echo   Frontend : http://localhost:3000
 echo   Backend  : http://127.0.0.1:8000
-echo   Postgres : localhost:15432
-echo   OpenFaaS : http://localhost:8081
+echo   Postgres : localhost:%PORT_POSTGRES%
+echo   OpenFaaS : http://localhost:%PORT_OPENFAAS%
 echo   MinIO    : traffic-minio:9000 (inside cluster)
 echo.
 echo [Next Steps]
@@ -343,10 +346,10 @@ pause
 goto menu
 
 :grafana_portforward
-start "Grafana" cmd /k "echo [Grafana] Port-forwarding... && kubectl port-forward -n monitoring svc/grafana 3001:3000"
+start "Grafana" cmd /k "echo [Grafana] Port-forwarding... && kubectl port-forward -n monitoring svc/grafana %PORT_GRAFANA%:%K8S_GRAFANA_PORT%"
 echo.
 echo [OK] Grafana port-forward launched.
-echo   Grafana : http://localhost:3001
+echo   Grafana : http://localhost:%PORT_GRAFANA%
 echo   Default login: admin / prom-operator
 echo.
 pause
@@ -441,7 +444,7 @@ if !ERRORLEVEL! NEQ 0 echo   Not deployed
 echo.
 echo [Recent Observations]
 cd /d %BACKEND_DIR%
-venv\Scripts\python -c "import psycopg2; conn=psycopg2.connect(host='localhost',port=15432,dbname='traffic_monitoring',user='traffic_user',password='traffic_password'); cur=conn.cursor(); cur.execute('SELECT COUNT(*), MAX(captured_at) FROM traffic_observations'); r=cur.fetchone(); print(f'  Total: {r[0]:,} rows'); print(f'  Latest: {r[1]}'); cur.close(); conn.close()" 2>nul
+venv\Scripts\python -c "import psycopg2; conn=psycopg2.connect(host='localhost',port=%PORT_POSTGRES%,dbname='traffic_monitoring',user='traffic_user',password='traffic_password'); cur=conn.cursor(); cur.execute('SELECT COUNT(*), MAX(captured_at) FROM traffic_observations'); r=cur.fetchone(); print(f'  Total: {r[0]:,} rows'); print(f'  Latest: {r[1]}'); cur.close(); conn.close()" 2>nul
 if !ERRORLEVEL! NEQ 0 echo   DB not reachable (is Postgres port-forward running?)
 
 echo.
