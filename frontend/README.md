@@ -49,10 +49,13 @@ frontend/
 │   │   └── lib/
 │   │       └── utils.js   # Formatting, granularity helpers
 │   └── package.json
-├── start-dev.bat          # Start dev environment
-├── start-poller.bat       # Start camera poller
-├── stop-all.bat           # Stop all services
-└── README.md              # This file
+├── ports.bat              # Centralized port configuration (edit to change ports)
+├── generate-stack.bat     # Generates openfaas/stack.yaml.local from template
+├── stack.template.yaml    # Template for OpenFaaS stack (uses port placeholders)
+├── start-all.bat          # Interactive launch menu (recommended entry point)
+├── start-dev.bat          # Start backend + frontend + port-forwards
+├── start-poller.bat       # Start camera poller + OpenFaaS port-forward
+└── stop-all.bat           # Stop all services
 ```
 
 ## Prerequisites
@@ -98,11 +101,12 @@ An interactive menu with these options:
 | `[2] Poller Mode` | Start camera poller + OpenFaaS port-forward |
 | `[3] Full Stack` | Dev Mode + Poller Mode together |
 | `[R] Fresh Start` | Full reset: stop all → optionally clear DB → re-import cameras → generate config → deploy MinIO / Spark / HPA → start Full Stack |
-| `[4] Monitoring` | Port-forward Grafana (`http://localhost:3001`) |
+| `[4] Monitoring` | Deploy Prometheus + Grafana (first run); port-forward Grafana (`http://localhost:3001`) |
 | `[5] Stop All` | Kill all terminals and background processes |
 | `[6] Run Prediction` | Manually trigger a one-time Spark prediction job |
 | `[7] Schedule` | Enable or disable the hourly prediction CronJob |
 | `[S] System Status` | Show YOLO, HPA, DB, CronJob, and observation counts |
+| `[Q] Quit` | Exit the menu |
 
 ### 3. Start the development environment (direct)
 
@@ -117,7 +121,7 @@ This launches four terminals:
 | # | Service | Local Endpoint | Notes |
 |---|---------|---------------|-------|
 | 1 | Postgres port-forward | `localhost:15432` | K8s → local |
-| 2 | MinIO port-forward | `localhost:9000` | Snapshots / images |
+| 2 | MinIO port-forward | `localhost:31090` | Snapshots / images |
 | 3 | FastAPI backend | `http://127.0.0.1:8000` | Auto-reload enabled |
 | 4 | Vite dev server | `http://localhost:3000` | Hot module replacement |
 
@@ -127,6 +131,15 @@ This launches four terminals:
 
 If you want full control, open separate terminals and run each service manually:
 
+> **Note for teammates with self-managed infrastructure:**
+> If you run Postgres and MinIO outside Kubernetes (e.g., via Docker or bare-metal), you **do not need** the port-forwards (Terminals 1 & 2). Instead, set environment variables when starting the backend:
+> ```batch
+> set DB_HOST=localhost
+> set DB_PORT=5432
+> set MINIO_ENDPOINT=localhost:9000
+> ```
+> Then skip to Terminal 3.
+
 **Terminal 1 — Postgres port-forward**
 ```bash
 kubectl port-forward svc/traffic-postgres 15432:5432
@@ -134,7 +147,7 @@ kubectl port-forward svc/traffic-postgres 15432:5432
 
 **Terminal 2 — MinIO port-forward**
 ```bash
-kubectl port-forward svc/traffic-minio 9000:9000 9001:9001
+kubectl port-forward svc/traffic-minio 31090:9000 31091:9001
 ```
 
 **Terminal 3 — FastAPI backend**
@@ -154,12 +167,12 @@ npm run dev
 ```bash
 cd frontend/backend
 venv\Scripts\activate
-python ingestion/camera_poller.py --camera-config ingestion/cameras.generated.json --function-url http://127.0.0.1:8080/function/image-pipeline --interval-sec 30
+python ..\..\ingestion\camera_poller.py --camera-config ..\..\ingestion\cameras.generated.json --function-url http://127.0.0.1:8081/function/image-pipeline --interval-sec 30
 ```
 
 > The poller requires the OpenFaaS gateway to be reachable. If it is not, start a port-forward first:
 > ```bash
-> kubectl port-forward -n openfaas svc/gateway 8080:8080
+> kubectl port-forward -n openfaas svc/gateway 8081:8080
 > ```
 
 ### 4. Start ingesting real data (optional)
@@ -217,7 +230,7 @@ All endpoints implement graceful degradation — missing tables or columns retur
 |---------|-------------|-----|
 | Dashboard is empty | No observations in DB | Run `start-poller.bat` or `backend/seed_fake_data.py` |
 | Map shows few markers | Only ~15 cameras polled by default | Wait for poller, or expand camera config sample size |
-| Snapshots not loading | MinIO port-forward not active | Ensure `[2] MinIO Port-forward` is running |
+| Snapshots not loading | MinIO port-forward not active | Ensure Dev Mode is running (MinIO starts with it) |
 | Predictions page empty | Spark CronJob needs ≥20 rows | Wait 5–10 min, or trigger manually via K8s |
 | Backend changes not picked up | Uvicorn auto-reload missed | Restart `[3] Backend (FastAPI)` terminal |
 

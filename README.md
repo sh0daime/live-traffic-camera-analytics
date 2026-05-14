@@ -10,7 +10,7 @@ The goal is to provide an open-source replacement for [AWS Image Processing Appl
 2. Processing is triggered server-side (Here: **OpenFaaS**, standing in for AWS Lambda).
 3. Inference calls a deployed vision stack (Here: **YOLO via TensorFlow Serving**, standing in for AWS Rekognition) for vehicles per class (car / motorcycle / bus / truck).
 4. Results are persisted (Here: **Postgres** replaces DynamoDB)—time-series **observations**, optional **static camera metadata**, and (downstream of ingest) optional **forecasting / evaluation** rows.
-5. Historical trends would be surfaced in analytics / dashboards (**TODO:** standalone **traffic analytics dashboard / frontend** is still outstanding; Postgres **views** and direct queries suffice for demos today).
+5. Historical trends surfaced in analytics / dashboards — **implemented** (see **`frontend/README.md`**); Postgres **views** and direct queries still available as fallback.
 
 Things are **decoupled** on Kubernetes: serverless handlers, CV serving, database, and the batch Spark workload can evolve and scale independently for city-scale camera fleets.
 
@@ -27,7 +27,7 @@ Things are **decoupled** on Kubernetes: serverless handlers, CV serving, databas
 | YOLO autoscaling (optional) | **Horizontal Pod Autoscaler** on **`yolo-deployment`** (CPU) — manifests **`deploy/yolo-hpa.yaml`**, prerequisites (**metrics-server**), load tests — **[autoscaling/README.md](autoscaling/README.md)** |
 | MinIO snapshots (optional) | **S3-compatible** object storage for raw camera images; **`traffic_observations`** stores **references only** (`snapshot_*` columns), not image bytes — **`deploy/minio.yaml`**, **`make storage-*`**, **[storage/README.md](storage/README.md)** |
 | MinIO snapshot cleanup (optional) | **CronJob** removes objects under **`traffic-snapshots/snapshots/`** older than **48h** (every **6h**) so the PVC does not grow forever — **`deploy/minio-cleanup-cronjob.yaml`**, **`make storage-cleanup-*`** — **[storage/README.md](storage/README.md)** |
-| Human-facing analytics UI | **TODO:** unified **traffic analytics dashboard / frontend** (not shipped yet — use **`latest_camera_observations`** for latest counts **and snapshot URLs**; older **`snapshot_url`** values may **404** after retention cleanup while counts remain — **`latest_traffic_predictions`**, **`latest_prediction_backtest_summary`**, and other SQL/views for interim reporting). |
+| Human-facing analytics UI | **Implemented** — React + FastAPI dashboard in **`frontend/`** (see **`frontend/README.md`** for setup); **`latest_camera_observations`** still available for ad-hoc queries. |
 
 ---
 
@@ -36,6 +36,8 @@ Things are **decoupled** on Kubernetes: serverless handlers, CV serving, databas
 End-to-end flow after the latest changes:
 
 **Live path:** **Traffic Camera Poller** (`ingestion/camera_poller.py`) → **OpenFaaS `image-pipeline`** → optional **MinIO** snapshot upload (`traffic-snapshots`) → **YOLO TensorFlow Serving** (`yolo-service`) → **`traffic_observations`** in Postgres (`traffic_monitoring` database), with **snapshot references only** (no image blobs in the database).
+
+**Human-facing dashboard:** **`frontend/`** — React + FastAPI analytics UI; see **`frontend/README.md`** for interactive launch menu (`start-all.bat`) or manual terminal setup.
 
 **Operations (optional, separate installs):** **[Prometheus / Grafana](monitoring/README.md)** for Kubernetes and pipeline infra metrics (distinct from a future traffic analytics UI). **[YOLO CPU autoscaling](autoscaling/README.md)** via **`deploy/yolo-hpa.yaml`** (requires **metrics-server**). **[MinIO snapshot storage](storage/README.md)** via **`deploy/minio.yaml`** (`make storage-install`); optional **[snapshot retention CronJob](storage/README.md)** **`deploy/minio-cleanup-cronjob.yaml`** (`make storage-cleanup-install`).
 
@@ -316,10 +318,7 @@ python ingestion/camera_poller.py \
 - **Ingest simulation:** **`ingestion/camera_poller.py`**, **`generate_camera_config.py`**, HK XML under **`data/`**, **`import_camera_metadata.py`** for **`traffic_cameras`** upserts.
 - **Spark batch forecasting + evaluation:** **`spark/traffic_prediction_job.py`** (RandomForest, lag/rolling features, effective horizon, hybrid congestion labeling, JDBC read/write); **`spark/Dockerfile`**, **`spark/requirements.txt`** (PySpark pin, JDBC image deps, **`numpy`** for MLlib); runbook **`spark/README.md`**.
 - **Kubernetes scheduling:** CronJob **`traffic-spark-prediction`** — **`deploy/spark-prediction-cronjob.yaml`** (`suspend` / delete to pause; see Spark section).
-
-**TODO:**
-
-- Unified **traffic analytics dashboard / frontend** atop observations + forecasts (beyond ad-hoc SQL / views); **`latest_camera_observations`** exposes **`snapshot_url`** / **`snapshot_object_key`** for thumbnail integration with MinIO.
+- **Analytics dashboard:** React 19 + FastAPI UI in **`frontend/`** — real-time trends, Leaflet map, predictions, raw data, system health; see **`frontend/README.md`** for interactive launch menu or manual terminal setup.
 
 # Deployment
 
@@ -504,9 +503,11 @@ LIMIT 10;
 
 # Development
 
-Please check `/openfaas` for the development of openfaas serverless functions. 
+Please check `/openfaas` for the development of openfaas serverless functions.
 
 Check `/tfserving` for building an image for YOLO inferencing that can work in kubernetes cluster.
+
+The React + FastAPI dashboard lives in **`frontend/`**; see **`frontend/README.md`** for launch scripts, manual setup, and troubleshooting.
 
 **Unit tests (handler):** from `openfaas/image-pipeline`:
 
