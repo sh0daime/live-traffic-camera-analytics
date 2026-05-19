@@ -4,6 +4,11 @@ import { fetchRawData, exportRawDataCsv, fetchRegions, fetchDistricts } from '..
 import { ChevronLeft, ChevronRight, Database, Filter, Eye, EyeOff, X, Download, ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react';
 import { formatDate } from '../lib/utils';
 
+/** Thumbnail/preview URL: MinIO snapshot only. Live `image_url` feeds change ~every 2min so they are wrong for historical rows. */
+function snapshotImageUrl(row) {
+  return row.snapshot_stored && row.snapshot_url ? row.snapshot_url : null;
+}
+
 const COLS = [
   { key: 'image', label: 'Image', sortable: false },
   { key: 'id', label: 'ID', sortable: true },
@@ -218,7 +223,9 @@ export default function RawData() {
                   </tr>
                 </thead>
                 <tbody>
-                  {sortedRows.map(row => (
+                  {sortedRows.map(row => {
+                    const thumbUrl = snapshotImageUrl(row);
+                    return (
                     <Fragment key={row.id}>
                       <tr
                         className="border-t transition-colors cursor-pointer"
@@ -237,17 +244,17 @@ export default function RawData() {
                         {COLS.map(c => (
                           <td key={c.key} className="px-3 py-2 font-mono" style={{ color: 'var(--text-secondary)' }}>
                             {c.key === 'image' ? (
-                              row.image_url ? (
+                              thumbUrl ? (
                                 <img
-                                  src={row.image_url}
+                                  src={thumbUrl}
                                   alt={row.camera_id}
                                   className="w-16 h-10 object-cover rounded border hover:border-orange-400 transition"
                                   style={{ borderColor: 'var(--border-subtle)' }}
                                   loading="lazy"
-                                  onClick={e => { e.stopPropagation(); setPreviewUrl(row.image_url); }}
+                                  onClick={e => { e.stopPropagation(); setPreviewUrl(thumbUrl); }}
                                 />
                               ) : (
-                                <span style={{ color: 'var(--text-tertiary)' }}>—</span>
+                                <span style={{ color: 'var(--text-tertiary)' }} title="No MinIO snapshot for this row">—</span>
                               )
                             ) : c.key === 'captured_at'
                               ? formatDate(row[c.key])
@@ -269,7 +276,8 @@ export default function RawData() {
                         </tr>
                       )}
                     </Fragment>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

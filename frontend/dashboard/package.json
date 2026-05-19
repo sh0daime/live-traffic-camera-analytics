@@ -4,10 +4,10 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
+    "dev": "node -e \"const p=require('path');const {spawnSync}=require('child_process');const k=process.env.npm_package_json;if(!k){console.error('Use: npm run dev');process.exit(1)}const d=p.dirname(k);const r=spawnSync(process.execPath,[p.join(d,'vite-npm-launch.cjs')],{cwd:d,stdio:'inherit',shell:false,env:process.env});process.exit(r.status!==null?r.status:1)\"",
+    "build": "node -e \"const p=require('path');const {spawnSync}=require('child_process');const k=process.env.npm_package_json;if(!k){console.error('Use: npm run build');process.exit(1)}const d=p.dirname(k);const r=spawnSync(process.execPath,[p.join(d,'vite-npm-launch.cjs')],{cwd:d,stdio:'inherit',shell:false,env:process.env});process.exit(r.status!==null?r.status:1)\"",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "node -e \"const p=require('path');const {spawnSync}=require('child_process');const k=process.env.npm_package_json;if(!k){console.error('Use: npm run preview');process.exit(1)}const d=p.dirname(k);const r=spawnSync(process.execPath,[p.join(d,'vite-npm-launch.cjs')],{cwd:d,stdio:'inherit',shell:false,env:process.env});process.exit(r.status!==null?r.status:1)\""
   },
   "dependencies": {
     "axios": "^1.16.0",
@@ -24,7 +24,7 @@
     "@eslint/js": "^10.0.1",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
-    "@vitejs/plugin-react": "^6.0.1",
+    "@vitejs/plugin-react": "4.6.0",
     "autoprefixer": "^10.5.0",
     "eslint": "^10.2.1",
     "eslint-plugin-react-hooks": "^7.1.1",
@@ -32,6 +32,6 @@
     "globals": "^17.5.0",
     "postcss": "^8.5.14",
     "tailwindcss": "^3.4.19",
-    "vite": "^8.0.10"
+    "vite": "^6.4.2"
   }
 }

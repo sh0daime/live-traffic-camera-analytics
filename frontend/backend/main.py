@@ -316,7 +316,7 @@ def api_summary(hours: int = 24):
                    DATE_TRUNC('hour', captured_at) as hr,
                    SUM(total_vehicle_count) as hourly_total
             FROM traffic_observations
-            WHERE captured_at >= NOW() - INTERVAL '%s hours'
+            WHERE captured_at >= NOW() - (%s * interval '1 hour')
               AND region IS NOT NULL
             GROUP BY region, hr
         ),
@@ -325,7 +325,7 @@ def api_summary(hours: int = 24):
                    COALESCE(SUM(total_vehicle_count), 0) as total,
                    COALESCE(AVG(total_vehicle_count), 0) as avg_count
             FROM traffic_observations
-            WHERE captured_at >= NOW() - INTERVAL '%s hours'
+            WHERE captured_at >= NOW() - (%s * interval '1 hour')
               AND region IS NOT NULL
             GROUP BY region
         )
@@ -433,7 +433,7 @@ def api_camera_detail(camera_id: str, hours: int = 24):
                car_count, motorcycle_count, bus_count, truck_count
         FROM traffic_observations
         WHERE camera_id = %s
-          AND captured_at >= NOW() - INTERVAL '%s hours'
+          AND captured_at >= NOW() - (%s * interval '1 hour')
         ORDER BY captured_at DESC
         LIMIT 500
         """,
@@ -469,7 +469,7 @@ def api_camera_minute_counts(camera_id: str, hours: int = 24):
                COUNT(*) as sample_count
         FROM traffic_observations
         WHERE camera_id = %s
-          AND captured_at >= NOW() - INTERVAL '%s hours'
+          AND captured_at >= NOW() - (%s * interval '1 hour')
         GROUP BY minute, camera_id
         ORDER BY minute ASC
         """,
@@ -510,7 +510,7 @@ def api_camera_hourly_summary(camera_id: str, hours: int = 168):
                COUNT(*) as sample_count
         FROM traffic_observations
         WHERE camera_id = %s
-          AND captured_at >= NOW() - INTERVAL '%s hours'
+          AND captured_at >= NOW() - (%s * interval '1 hour')
         GROUP BY hour, camera_id
         ORDER BY hour ASC
         """,
@@ -589,7 +589,7 @@ def api_trends(region: Optional[str] = None, hours: int = 24, granularity: str =
                region,
                SUM(total_vehicle_count) as total
         FROM traffic_observations
-        WHERE captured_at >= NOW() - INTERVAL '%s hours'
+        WHERE captured_at >= NOW() - (%s * interval '1 hour')
     """
     params = [hours]
     if region:
@@ -847,6 +847,9 @@ def api_busiest_cameras(limit: int = 10):
                    avg_vehicle_count, peak_vehicle_count, sample_count,
                    latest_observation_time
             FROM busiest_cameras
+            ORDER BY total_vehicle_count DESC,
+                     sample_count DESC,
+                     avg_vehicle_count DESC
             LIMIT %s
             """,
             (limit,),
@@ -884,7 +887,7 @@ def api_latency_trend(hours: int = 24, granularity: str = "1h"):
                AVG(db_latency_ms) as avg_db_latency_ms,
                COUNT(*) as sample_count
         FROM traffic_observations
-        WHERE captured_at >= NOW() - INTERVAL '%s hours'
+        WHERE captured_at >= NOW() - (%s * interval '1 hour')
         GROUP BY time_bucket
         ORDER BY time_bucket ASC
         """,
